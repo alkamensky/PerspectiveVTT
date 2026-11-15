@@ -1,0 +1,28 @@
+# Create the hollowtable system user and install the app/dependencies first.
+# Adjust WorkingDirectory and the Node executable path for your machine.
+[Unit]
+Description=PerspectiveVTT self-hosted rooms
+After=network.target
+
+[Service]
+Type=simple
+User=hollowtable
+Group=hollowtable
+WorkingDirectory=/opt/PerspectiveVTT
+ExecStart=/usr/bin/node room-server.mjs
+Environment=ROOM_HOST=127.0.0.1
+Environment=ROOM_PORT=5180
+Environment=PUBLIC_URL=https://game.example.org
+Environment=HOLLOWTABLE_ROOMS=/var/lib/hollowtable/rooms
+StateDirectory=hollowtable
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

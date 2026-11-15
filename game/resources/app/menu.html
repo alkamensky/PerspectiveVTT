@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>PerspectiveVTT — Кампании</title>
+  <link rel="stylesheet" href="/menu.css">
+</head>
+<body>
+  <header class="menu-header">
+    <div class="menu-brand"><img src="/desktop/icon.svg" width="38" height="38" alt=""><span>Perspective<b>VTT</b></span></div>
+    <button id="menu-quit" class="quiet-button" type="button">Выйти</button>
+  </header>
+  <main class="campaign-menu">
+    <div class="menu-topline"><h1>Кампании</h1><button id="campaign-new" class="primary-button" type="button"><span aria-hidden="true">+</span> Создать кампанию</button></div>
+    <div id="campaign-error" class="menu-error" role="alert" hidden></div>
+    <div id="campaign-loading" class="menu-state" role="status">Загрузка кампаний…</div>
+    <div id="campaign-empty" class="menu-state" hidden>Пока нет кампаний</div>
+    <div id="campaign-list" class="campaign-list" aria-label="Кампании"></div>
+    <button id="campaign-import" class="import-button" type="button">Открыть кампанию из папки…</button>
+  </main>
+  <div class="table-drawing" aria-hidden="true"><div class="table-grid"></div></div>
+  <dialog id="campaign-dialog" aria-labelledby="campaign-form-title">
+    <form id="campaign-form">
+      <div class="dialog-topline"><h2 id="campaign-form-title">Новая кампания</h2><button id="campaign-cancel-x" class="close-button" type="button" aria-label="Отмена">×</button></div>
+      <label for="campaign-name">Название</label>
+      <input id="campaign-name" name="name" maxlength="80" required autocomplete="off" placeholder="Например, Пепельный берег">
+      <label for="campaign-system">Игра <span class="optional">(необязательно)</span></label>
+      <input id="campaign-system" name="systemLabel" maxlength="80" list="campaign-games" autocomplete="off" placeholder="Lancer, Mörk Borg или своя игра">
+      <datalist id="campaign-games"><option value="Lancer"></option><option value="Mörk Borg"></option><option value="Dungeons &amp; Dragons"></option><option value="Pathfinder"></option><option value="Своя игра"></option></datalist>
+      <div id="campaign-form-error" class="menu-error" role="alert" hidden></div>
+      <div class="dialog-actions"><button id="campaign-cancel" class="quiet-button" type="button">Отмена</button><button id="campaign-submit" class="primary-button" type="submit">Создать и открыть</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="/src/ui/campaignMenu.js"></script>
+</body>
+</html>

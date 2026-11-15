@@ -1,0 +1,17 @@
+.network-modal { width:min(660px,94vw); max-height:88vh; overflow:auto; padding:24px; border:1px solid #496075; border-radius:18px; background:#142333; color:#dce6ef; box-shadow:0 24px 90px #0008; }
+.network-modal header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.network-modal h2 { margin:0 0 12px; }.network-modal p { color:#adc0d0; line-height:1.6; }
+.network-modal label { display:block; margin:14px 0; }.network-modal label input,.network-modal label select { display:block; width:100%; margin-top:6px; box-sizing:border-box; }
+.network-modal details { margin-top:16px; }.network-modal summary { cursor:pointer; color:#adc0d0; }
+#network-hosting { border-top:1px solid #496075; margin-top:18px; padding-top:4px; }
+#network-hosting-status { overflow-wrap:anywhere; }
+#network-diagnostics { width:100%; min-height:160px; margin-top:12px; box-sizing:border-box; font:12px monospace; }
+#network-reachability[data-status="confirmed"] { color:#99d9ad; }
+#network-reachability[data-status="blocked"],#network-reachability[data-status="different-service"] { color:#f2bb79; }
+.network-controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+#network-indicator { display:block; font-size:11px; color:#a6c7df; padding-top:4px; }
+#network-status,#room-join-status { min-height:24px; color:#f2bb79; overflow-wrap:anywhere; }
+#network-members { padding:12px 0; display:grid; gap:8px; }
+#network-backdrop,#room-join-backdrop { z-index:37; }
+body.room-player .bottom-area,body.room-player #toggle-grid,body.room-player #toggle-snap,body.room-player #object-visible { display:none; }
+body.room-player #object-visible + label { display:none; }

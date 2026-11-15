@@ -40,5 +40,22 @@ Thumbs.db
 *.blend1
 *.stl
 *.usdz
-!/app/examples/demo-animated-robot.glb
-!/app/tests/fixtures/morph-test.fbx
+!/examples/demo-animated-robot.glb
+!/tests/fixtures/morph-test.fbx
+
+/.obsidian/
+
+# Ship the full portable runtime, including its production dependencies
+!/game/
+!/game/**
+# Keep future user-generated data out of the shipped runtime
+/game/**/assets/
+/game/**/rooms/
+/game/**/campaigns/
+/game/**/profile/
+/game/**/logs/
+/game/**/.env
+
+/game/**/.env.*
+/game/**/*.pem
+/game/**/*.key

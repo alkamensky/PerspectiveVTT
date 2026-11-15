@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>PerspectiveVTT — Virtual Tabletop</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./library.css" />
+  <link rel="stylesheet" href="./extensions.css" />
+  <link rel="stylesheet" href="./network.css" />
+  <link rel="stylesheet" href="./hud.css" />
+</head>
+<body>
+  <main class="table-app" id="app">
+    <div class="viewport" id="viewport">
+      <canvas id="render-canvas" tabindex="0" aria-label="Игровое 3D поле"></canvas>
+      <div class="table-vignette" aria-hidden="true"></div>
+      <div id="object-labels" class="object-labels" aria-live="off"></div>
+      <div id="selection-controls" class="selection-controls" aria-label="Управление выбранным объектом" hidden>
+        <button id="handle-turn" class="figure-handle handle-primary" title="Тяни для поворота; стрелки — по 1°" aria-label="Повернуть объект"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#rotate"></use></svg></button>
+        <button id="handle-scale-left" class="figure-handle handle-size" title="Тяни от центра, чтобы увеличить; к центру — уменьшить" aria-label="Масштабировать объект слева"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 6v12m11-6H10m4-4-4 4 4 4"/></svg></button>
+        <button id="handle-scale-right" class="figure-handle handle-size" title="Тяни от центра, чтобы увеличить; к центру — уменьшить" aria-label="Масштабировать объект справа"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 6v12M6 12h8m-4-4 4 4-4 4"/></svg></button>
+        <button id="handle-visible" class="figure-handle handle-action" data-gm-only title="Скрыть объект от игроков" aria-label="Видимость объекта"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="hidden-eye-slash" d="m3 3 18 18"/></svg></button>
+        <button id="handle-lock" class="figure-handle handle-action" data-gm-only title="Заблокировать движение" aria-label="Блокировка движения"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path class="lock-closed" d="M8 10V7a4 4 0 0 1 8 0v3"/><path class="lock-open" d="M8 10V6a4 4 0 0 1 7.5-2"/><path d="M12 14v3"/></svg></button>
+        <button id="handle-text" class="figure-handle handle-action" title="Добавить или изменить подпись" aria-label="Подпись объекта"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6V3h16v3M12 3v18m-4 0h8"/></svg></button>
+        <span id="handle-scale-label" class="figure-scale-readout" hidden></span>
+      </div>
+      <section id="token-text-editor" class="object-popover token-text-editor" role="dialog" aria-label="Подпись объекта" hidden>
+        <div class="popover-head"><strong>Подпись</strong><button id="token-text-close" class="plain-icon" aria-label="Отменить редактирование подписи">×</button></div>
+        <form id="token-text-form" class="popover-content"><textarea id="token-text-input" class="form-input" rows="3" maxlength="200" aria-label="Текст подписи"></textarea><div class="popover-actions"><button id="token-text-clear" type="button" class="secondary">Очистить</button><button type="submit" class="primary">Сохранить</button></div></form>
+      </section>
+      <div id="drop-target" class="drop-target" hidden><span class="drop-symbol">↓</span><strong>Отпусти на игровое поле</strong><span>Объект появится в указанном месте</span></div>
+      <div id="placement-status" class="placement-status" role="status" hidden></div>
+      <div id="asset-drag-visual" class="asset-drag-visual" aria-hidden="true" hidden></div>
+      <div id="ruler-overlay" class="ruler-overlay" hidden>
+        <svg id="ruler-svg" class="ruler-svg" aria-hidden="true"><line id="ruler-line" x1="0" y1="0" x2="0" y2="0" stroke="#f4ba80" stroke-width="2" stroke-dasharray="7 4"/><circle id="ruler-start" r="4.5" cx="0" cy="0" fill="#fff0ca"/><circle id="ruler-end" r="4.5" cx="0" cy="0" fill="#fff0ca"/></svg>
+        <div id="ruler-readout" class="ruler-readout" hidden>0 клеток</div>
+      </div>
+    </div>
+
+    <header class="floating-header">
+      <div class="header-left">
+        <button id="return-main-menu" class="round-control" type="button" title="Главное меню" aria-label="Главное меню" hidden><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+        <div id="scene-picker" class="scene-picker">
+          <button id="active-scene-button" class="round-control scene-selector" type="button" title="Сцены" aria-label="Выбрать сцену" aria-expanded="false" aria-controls="scene-dropdown" aria-haspopup="menu"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#scene"></use></svg><span id="active-title" class="visually-hidden">Загрузка...</span></button>
+          <div id="scene-dropdown" class="scene-dropdown" role="menu" aria-label="Сцены" hidden><div id="scene-dropdown-list" role="group"></div><button id="scene-library" class="scene-library" type="button" role="menuitem">Библиотека сцен</button></div>
+        </div>
+      </div>
+      <div class="header-right"><span id="save-status" class="save-status">○ Загрузка...</span><button id="open-network" class="round-control" title="Сетевая партия" aria-label="Сетевая партия"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#users"></use></svg></button><button id="camera-reset" class="round-control" title="Показать всю сцену" aria-label="Показать всю сцену"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#frame"></use></svg></button><button id="help-button" class="round-control" title="Помощь" aria-label="Помощь"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#help"></use></svg></button></div>
+    </header>
+
+    <div id="extensions-dock" class="extensions-dock">
+      <button id="extensions-toggle" class="round-control" type="button" title="Расширения" aria-label="Расширения" aria-expanded="false" aria-controls="extensions-dropdown" aria-haspopup="menu"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#puzzle"></use></svg></button>
+      <div id="extensions-dropdown" class="extensions-dropdown" role="menu" aria-label="Расширения" hidden>
+        <nav id="extension-launchers" class="extension-launchers" aria-label="Подключённые расширения"></nav>
+        <button id="open-extensions" class="extension-icon extension-manage" type="button" role="menuitem" title="Управление расширениями" aria-label="Управление расширениями"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#settings"></use></svg></button>
+      </div>
+    </div>
+    <div id="extension-tooltip" class="hud-tooltip" role="tooltip" hidden></div>
+    <nav id="extension-actions" class="extension-actions" aria-label="Действия расширений" hidden></nav>
+    <div id="extension-panels"></div>
+    <div id="network-backdrop" class="modal-backdrop" hidden>
+      <section class="network-modal" role="dialog" aria-modal="true" aria-labelledby="network-title">
+        <header><h2 id="network-title">Доступ к партии</h2><button id="close-network" class="plain-icon" aria-label="Закрыть сетевую панель">×</button></header>
+        <p>Открой партию и отправь приглашение игрокам. Игра работает на твоём компьютере.</p>
+        <span id="network-indicator">Локальная игра</span>
+        <form id="network-create-form">
+          <div class="network-controls"><button id="network-create" class="secondary" type="submit">Открыть для сети</button><button id="network-resume" class="secondary" type="button" hidden>Продолжить открытую партию</button></div>
+          <details id="network-opening-options"><summary>Дополнительно</summary>
+          <label>Где проходит партия<select id="network-mode" class="form-input"><option value="local">На моём компьютере</option><option value="remote">На другом сервере</option></select></label>
+          <div id="network-remote" hidden>
+            <label>Адрес сервера<input id="network-server" class="form-input" type="url" placeholder="https://game.example.org"/></label>
+            <label>Ключ владельца сервера<input id="network-key" class="form-input" type="password" autocomplete="off"/></label>
+          </div>
+          <label>Название партии<input id="network-room-name" class="form-input" maxlength="100" placeholder="Из названия сцены"/></label>
+          </details>
+        </form>
+        <div id="network-connected" hidden>
+          <div id="network-invite-row">
+            <label id="network-internet-address-row" hidden>Прямой адрес для интернета<select id="network-internet-address" class="form-input"></select></label>
+            <label><span id="network-invite-label">Приглашение через интернет</span><input id="network-invite" class="form-input" readonly placeholder="Интернет-адрес пока не получен"/></label><button id="network-copy-invite" class="secondary" type="button">Копировать приглашение</button>
+            <p id="network-reachability" role="status"></p>
+            <div id="network-lan-row" hidden><label>Приглашение для локальной сети / VPN<select id="network-lan-address" class="form-input" aria-label="Сетевой адрес компьютера"></select><input id="network-lan-invite" class="form-input" readonly/></label><button id="network-copy-lan" class="secondary" type="button">Копировать локальное приглашение</button><p>Для ZeroTier выбери его адрес. ГМ и игроки должны быть подключены к одной ZeroTier-сети. Интернет-проверка на эту ссылку не влияет.</p></div>
+          </div>
+          <div id="network-members"></div>
+          <div class="network-controls"><button id="network-close-room" class="secondary" type="button">Закрыть доступ</button></div>
+          <details><summary>Действия с партией</summary><div class="network-controls"><button id="network-upload" class="secondary" type="button">Повторить передачу материалов</button><button id="network-leave" class="secondary" type="button">Выйти из комнаты</button></div></details>
+        </div>
+        <details id="network-advanced"><summary>Настройки и диагностика</summary><div id="network-hosting">
+          <p id="network-hosting-status" role="status">В одной сети можно играть сразу. Для друзей из интернета настрой доступ к этому ПК.</p>
+          <p>Внешний IP определяется через ipify, доступность проверяется через Check-Host. Им передаются адрес, порт и временный проверочный маркер — без ключей комнаты, моделей и данных партии. Игроки подключаются напрямую к твоему ПК; арендовать сервер не нужно.</p>
+          <button id="network-internet" class="secondary" type="button">Повторить настройку доступа</button>
+          <button id="network-copy-diagnostics" class="secondary" type="button">Скопировать диагностику подключения</button>
+          <button id="network-auto-address" class="secondary" type="button" hidden>Использовать автоматический адрес</button>
+          <details id="network-manual-address"><summary>Указать адрес вручную</summary><label>Внешний адрес этого компьютера<input id="network-public-url" class="form-input" type="url" placeholder="http://ваш-белый-IP:30000"/></label><button id="network-apply-url" class="secondary" type="button">Применить адрес</button><p>Используй адрес с уже настроенным входящим доступом к этому ПК. IP выхода VPN сам по себе не открывает доступ к игре.</p></details>
+          <textarea id="network-diagnostics" class="form-input" aria-label="Диагностика подключения" readonly hidden></textarea>
+        </div></details>
+        <p id="network-status" role="status"></p>
+        <p>Держи PerspectiveVTT запущенным во время игры.</p>
+      </section>
+    </div>
+    <div id="room-join-backdrop" class="modal-backdrop" hidden>
+      <section class="network-modal" role="dialog" aria-modal="true" aria-labelledby="room-join-title">
+        <h2 id="room-join-title">Присоединиться к партии</h2>
+        <form id="room-join-form"><label>Твоё имя<input id="room-player-name" class="form-input" maxlength="60" required autocomplete="nickname"/></label><label>Ключ приглашения<input id="room-invite-key" class="form-input" required autocomplete="off"/></label><button id="room-join-submit" class="secondary" type="submit">Войти в комнату</button></form>
+        <form id="room-link-form" hidden><label>Ссылка от ГМа<input id="room-full-link" class="form-input" type="url" required/></label><button class="secondary" type="submit">Открыть приглашение</button></form>
+        <p id="room-join-status" role="status"></p>
+      </section>
+    </div>
+    <div id="extensions-backdrop" class="modal-backdrop" hidden>
+      <section class="extensions-modal" role="dialog" aria-modal="true" aria-labelledby="extensions-title">
+        <header><h2 id="extensions-title">Расширения</h2><button id="close-extensions" class="plain-icon" aria-label="Закрыть расширения">×</button></header>
+        <p>Подключи дополнение по ссылке на manifest.json. Настройки сохраняются вместе с проектом.</p>
+        <form id="extension-install-form"><div><input id="extension-url" class="form-input" type="url" required placeholder="https://your-extension.pages.dev/manifest.json" aria-label="Ссылка на манифест"/><button class="secondary" type="submit">Загрузить</button><button id="extension-example" class="secondary" type="button">Пример: инициатива и HP</button></div></form>
+        <p id="extension-status" role="status"></p><div id="extensions-review"></div><div id="extensions-list"></div>
+        <p>Локальная игра работает от имени ГМа. Сетевые комнаты и авторизация игроков ещё не подключены.</p>
+      </section>
+    </div>
+
+    <nav id="tool-rail" class="tool-rail" aria-label="Инструменты поля">
+      <button class="tool-button active" data-tool="select" aria-keyshortcuts="V" title="Выбор и перемещение (V)" aria-label="Выбор и перемещение"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#cursor"></use></svg></span><span>Выбор</span><kbd class="tool-key" aria-hidden="true">V</kbd></button>
+      <button class="tool-button" data-tool="measure" aria-keyshortcuts="R" title="Линейка (R)" aria-label="Линейка"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#ruler"></use></svg></span><span>Линейка</span><kbd class="tool-key" aria-hidden="true">R</kbd></button>
+      <button class="tool-button" data-tool="pan" aria-keyshortcuts="H" title="Перемещение камеры (H)" aria-label="Перемещение камеры"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#hand"></use></svg></span><span>Рука</span><kbd class="tool-key" aria-hidden="true">H</kbd></button>
+      <button class="tool-button" id="open-camera-menu" title="Выбрать режим камеры" aria-label="Режимы камеры" aria-controls="camera-panel" aria-expanded="false"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#camera"></use></svg></span><span>Камера</span></button>
+      <button class="tool-button" data-tool="maps" data-only-2d data-gm-only title="Перемещение и размер дополнительных карт" aria-label="Редактировать карты"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#map"></use></svg></span><span>Карты</span></button>
+      <button id="grid-settings" class="grid-edit-button" data-only-2d data-gm-only title="Размер ячеек и смещение сетки" aria-label="Настроить сетку" aria-controls="grid-panel"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#sliders"></use></svg><span>Сетка…</span></button>
+      <div class="rail-divider"></div>
+      <button class="tool-button" id="toggle-grid" title="Показать или скрыть сетку" aria-label="Видимость сетки"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#grid"></use></svg></span><span>Сетка</span></button>
+      <button class="tool-button" id="toggle-snap" title="Включить или отключить магнит" aria-label="Магнит к клеткам"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#magnet"></use></svg></span><span>Магнит</span></button>
+      <div class="rail-divider"></div>
+      <button class="tool-button" id="open-properties" title="Параметры выбранного объекта" aria-label="Параметры объекта"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#sliders"></use></svg></span><span>Объект</span></button>
+    </nav>
+
+    <section id="grid-panel" class="camera-panel grid-panel" aria-label="Настройки сетки" hidden>
+      <div class="popover-head"><strong>Сетка</strong><button id="close-grid-settings" class="plain-icon" type="button" aria-label="Отменить настройку сетки">×</button></div>
+      <form id="grid-settings-form" class="camera-panel-inner">
+        <label>Геометрия<select id="grid-geometry" class="form-input"><option value="square">Квадраты</option><option value="hex">Гексы</option></select></label>
+        <label>Размер ячейки<input id="grid-size" class="form-input" type="number" min="0.05" max="20" step="any" required></label>
+        <input id="grid-size-slider" type="range" min="0.05" max="4" step="0.05" aria-label="Размер ячейки">
+        <div class="field-grid"><label>Сдвиг X<input id="grid-offset-x" class="form-input" type="number" min="-10000" max="10000" step="any" required></label><label>Сдвиг Y<input id="grid-offset-z" class="form-input" type="number" min="-10000" max="10000" step="any" required></label></div>
+        <output id="grid-count" class="grid-count"></output>
+        <button type="submit" class="primary full">Применить</button>
+      </form>
+    </section>
+    <section id="camera-panel" class="camera-panel" aria-label="Управление камерой" hidden>
+      <div class="popover-head"><div><small>КАМЕРА</small><strong>Режим наблюдения</strong></div><button id="close-camera-menu" class="plain-icon" title="Закрыть">×</button></div>
+      <div class="camera-panel-inner">
+        <div class="camera-mode-buttons" data-only-3d>
+          <button class="camera-mode" data-camera-mode="free"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#camera"></use></svg><strong>Обзор</strong></button>
+          <button class="camera-mode" data-camera-mode="follow"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#pawn"></use></svg><strong>За фигуркой</strong></button>
+        </div>
+        <label class="field-label" data-only-3d>За какой фигуркой закрепиться?
+          <select id="camera-target" class="form-input"></select>
+        </label>
+        <button id="camera-follow-action" data-only-3d class="secondary full">Закрепиться за фигуркой</button>
+        <fieldset data-only-3d class="observer-flight-options" aria-label="Направление движения камеры">
+          <legend>ДВИЖЕНИЕ КАМЕРЫ · WASD</legend>
+          <div class="observer-flight-buttons" role="group" aria-label="Выбор способа перемещения">
+            <button type="button" class="observer-flight-choice" data-observer-flight="level" aria-pressed="true">⇄ Горизонтально</button>
+            <button type="button" class="observer-flight-choice" data-observer-flight="look" aria-pressed="false">↗ По взгляду</button>
+          </div>
+          <p class="observer-flight-description" id="observer-flight-description">W/S и A/D двигают камеру параллельно полю. Q/E меняют высоту.</p>
+        </fieldset>
+        <button id="camera-pointer-lock" data-only-3d class="secondary full">⌖ Захватить курсор (Esc — отпустить курсор)</button>
+        <p class="camera-explainer" id="camera-explainer">WASD и колесо — движение, ЛКМ по полю — сдвиг, ПКМ — поворот взгляда, зажатое колёсико — вращение вокруг точки.</p>
+      </div>
+    </section>
+
+    <div id="camera-mode-hud" class="camera-mode-hud" hidden><strong id="camera-mode-name">НАБЛЮДАТЕЛЬ</strong><span id="camera-mode-shortcuts">WASD · ПКМ — обзор</span><button id="camera-exit" class="camera-exit" title="Открепиться от фигурки (Esc или F)">↩ Обзор <kbd>Esc</kbd></button></div>
+
+    <section id="object-popover" class="object-popover" aria-label="Свойства фигурки" hidden>
+      <div class="popover-head"><div><small>ВЫБРАННЫЙ ОБЪЕКТ</small><strong id="popover-title">Фигурка</strong></div><button id="close-properties" class="plain-icon" aria-label="Закрыть свойства">×</button></div>
+      <div class="popover-content">
+        <label class="field-label">Название<input id="object-name" class="form-input" maxlength="100" /></label>
+        <div data-map-only class="map-properties">
+          <div class="field-grid"><label>Ширина карты<input id="object-map-width" class="form-input" type="number" min="0.1" max="10000" step="any"></label><label>Высота карты<input id="object-map-height" class="form-input" type="number" min="0.1" max="10000" step="any"></label></div>
+          <div class="field-grid"><label>Позиция X<input id="object-map-x" class="form-input" type="number" min="-10000" max="10000" step="any"></label><label>Позиция Y<input id="object-map-z" class="form-input" type="number" min="-10000" max="10000" step="any"></label></div>
+          <div class="map-attach-actions" role="group" aria-label="Присоединить к основной карте"><button type="button" data-map-attach="left" title="Слева от основной карты">←</button><button type="button" data-map-attach="up" title="Сверху от основной карты">↑</button><button type="button" data-map-attach="down" title="Снизу от основной карты">↓</button><button type="button" data-map-attach="right" title="Справа от основной карты">→</button></div>
+        </div>
+        <div class="field-grid"><label>Общий масштаб<input id="object-scale" class="form-input" type="number" min="0.1" max="20" step="0.1"/></label><label>Поворот, °<input id="object-rotation" class="form-input" type="number" step="15"/></label></div>
+        <div class="field-grid" data-only-3d><label>Измерение модели<select id="object-size-axis" class="form-input"><option value="height">Высота</option><option value="width">Ширина</option><option value="depth">Глубина</option></select></label><label>Клеток<input id="object-model-size" class="form-input" type="number" min="0.1" max="50" step="0.1" /></label></div>
+        <button id="object-follow" data-only-3d class="secondary full">◉ Закрепить камеру за фигуркой</button>
+        <div class="field-grid"><label data-only-3d>Высота<input id="object-elevation" class="form-input" type="number" step="0.1"/></label><label>Видимость<select id="object-visible" class="form-input"><option value="true">Виден</option><option value="false">Скрыт</option></select></label></div>
+        <label class="field-label" data-only-3d>Анимации<select id="object-animations" class="form-input"></select></label>
+        <div class="base-object-controls" data-only-3d><label class="inline-check"><input id="object-base-enabled" type="checkbox" /> Сделать подставку</label><button id="object-base-editor" class="secondary full" type="button">Настроить подставку…</button></div>
+        <button id="play-animation" data-only-3d class="primary full">▶ Запустить анимацию</button>
+        <div class="popover-actions"><button id="duplicate-item" class="secondary">⧉ Дублировать</button><button id="delete-item" class="danger">Удалить</button></div>
+      </div>
+    </section>
+
+    <div id="selected-pill" class="selected-pill" hidden><span class="mini-object-icon"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#pawn"></use></svg></span><strong id="selected-name">Миниатюра</strong><button id="selected-follow" data-only-3d title="Перейти к камере за спиной фигурки">За фигуркой</button><button id="selected-edit">Изменить</button><button id="selected-dismiss" class="dismiss-pill" title="Снять выделение">×</button></div>
+
+    <div class="bottom-area" id="bottom-area">
+      <section id="asset-shelf" class="asset-shelf" aria-label="Объекты библиотеки">
+        <div id="shelf-content" class="shelf-content"></div>
+      </section>
+      <nav class="category-dock" aria-label="Категории библиотеки">
+        <button data-category="scenes" data-tooltip="Сцены" class="category-tab" title="Сцены" aria-label="Сцены"><span class="category-icon"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#scene"></use></svg></span></button>
+        <button data-category="maps" data-tooltip="Карты" class="category-tab" title="Карты" aria-label="Карты"><span class="category-icon"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#map"></use></svg></span></button>
+        <button data-category="characters" data-tooltip="Персонажи" class="category-tab" title="Персонажи" aria-label="Персонажи"><span class="category-icon"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#pawn"></use></svg></span></button>
+        <button data-category="props" data-tooltip="Объекты" class="category-tab" title="Объекты" aria-label="Объекты"><span class="category-icon"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#cube"></use></svg></span></button>
+        <span class="dock-divider"></span>
+        <button id="dock-library" data-tooltip="Библиотека" class="dock-library" title="Библиотека" aria-label="Открыть библиотеку"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#library"></use></svg></button>
+      </nav>
+    </div>
+
+    <div id="base-editor-backdrop" class="modal-backdrop" hidden>
+      <section class="base-editor-modal" role="dialog" aria-modal="true" aria-labelledby="base-editor-title">
+        <header class="base-editor-header"><div><small>МИНИАТЮРЫ</small><h2 id="base-editor-title">Редактор подставки</h2></div><button id="base-editor-close" class="plain-icon" aria-label="Закрыть редактор подставки">×</button></header>
+        <div class="base-editor-layout">
+          <div class="base-editor-workspace"><div class="base-field-panel"><div class="base-panel-label">Форма сверху <span>Выбирай клетки нажатием или веди мышью</span></div><svg id="base-grid" aria-label="Клетки подставки"></svg><small>Миниатюра автоматически встаёт в центр формы. Выбранные клетки должны соединяться сторонами.</small></div><div class="base-preview-panel"><div class="base-panel-label">Предпросмотр 3D</div><canvas id="base-preview-canvas" aria-label="Миниатюра с подставкой"></canvas><small>Мышь — вращение · колесо — приближение</small></div></div>
+          <aside class="base-editor-settings">
+            <label>Форма<select id="base-shape"><option value="circle">Круглая</option><option value="custom">По клеткам</option></select></label>
+            <label>Диаметр круга<input id="base-diameter" type="number" min="0.5" max="8" step="0.05" /></label>
+            <label>Толщина<input id="base-thickness" type="number" min="0.05" max="1" step="0.01" /></label>
+            <div class="base-settings-divider"></div>
+            <label>Сетка<select id="base-grid-type"><option value="square">Квадраты</option><option value="hex">Гексы</option></select></label>
+            <label>Поле редактора<select id="base-grid-size"><option value="3">3 × 3</option><option value="5">5 × 5</option><option value="7">7 × 7</option><option value="9">9 × 9</option><option value="11">11 × 11</option></select></label>
+            <label>Размер клетки<input id="base-cell-size" type="number" min="0.25" max="3" step="0.05" /></label>
+            <button id="base-reset-shape" type="button" class="secondary">Сбросить форму</button>
+            <div class="base-settings-divider"></div><strong id="base-texture-name">Красное дерево</strong>
+            <button id="base-upload-texture" type="button" class="secondary">Своя текстура…</button><button id="base-clear-texture" type="button" class="library-text-button">Вернуть дерево</button>
+            <input id="base-texture-input" type="file" accept=".png,.jpg,.jpeg,.webp" hidden />
+          </aside>
+        </div>
+        <footer class="base-editor-footer"><span id="base-editor-error" role="status"></span><button id="base-editor-cancel" class="secondary" type="button">Отмена</button><button id="base-editor-apply" class="primary" type="button">Применить подставку</button></footer>
+      </section>
+    </div>
+    <div id="library-backdrop" class="modal-backdrop" hidden>
+      <div class="library-modal" role="dialog" aria-modal="true" aria-labelledby="library-title">
+        <aside class="collection-sidebar"><span class="collection-heading">КОЛЛЕКЦИЯ</span><div class="collection-current">✦ &nbsp; Моя библиотека</div><span class="collection-heading">ХРАНИЛИЩЕ</span><p id="library-storage-name">assets</p><button id="library-connect-folder" class="folder-connect">Сменить папку…</button><button id="library-default-folder" class="folder-connect" hidden>Вернуться к assets</button><small id="library-storage-hint">Материалы и сцены сохраняются рядом с игрой.</small></aside>
+        <div class="library-main">
+          <div class="library-top"><h2 id="library-title">Библиотека</h2><div class="library-top-actions"><label class="library-search">⌕ <input id="library-search" type="search" placeholder="Поиск" aria-label="Поиск в библиотеке" /></label><select id="library-sort" aria-label="Порядок материалов"><option value="recent">Сначала новые</option><option value="name">По названию</option></select><button id="library-add" class="library-accent">Добавить ＋</button><button id="close-library" class="modal-x" title="Закрыть" aria-label="Закрыть библиотеку">×</button></div></div>
+          <nav class="library-nav" aria-label="Разделы библиотеки"><button data-library-category="scenes" class="library-nav-item"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#scene"></use></svg> Сцены</button><button data-library-category="maps" class="library-nav-item"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#map"></use></svg> Карты</button><button data-library-category="props" class="library-nav-item"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#cube"></use></svg> Объекты</button><button data-library-category="characters" class="library-nav-item"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#pawn"></use></svg> Персонажи</button></nav>
+          <div id="library-body" class="library-body"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="asset-add-backdrop" class="modal-backdrop" hidden>
+      <section class="asset-add-modal" role="dialog" aria-modal="true" aria-labelledby="asset-add-title">
+        <header class="asset-add-header"><button id="asset-add-back" class="library-text-button">← Библиотека</button><span class="asset-add-tab">НОВЫЙ МАТЕРИАЛ</span><h2 id="asset-add-title">Добавить</h2><button id="asset-add-close" class="modal-x" aria-label="Закрыть добавление">×</button></header>
+        <div class="asset-add-layout"><div id="asset-upload-area" class="asset-upload-area"><section id="model-import-preview" class="model-import-preview" hidden><canvas id="import-preview-canvas" aria-label="Масштаб модели относительно клеток"></canvas><strong id="import-preview-dimensions" role="status"></strong><small>Оранжевая рамка — 1 × 1 клетка · мышь — вращение · колесо — приближение</small></section><button id="asset-drop-zone" class="asset-drop-zone"><span class="upload-symbol">⇧</span><strong id="asset-drop-title">Добавить файлы</strong><span><b>Нажми для выбора</b> или перетащи сюда</span><small>PNG · JPG · WebP · GLB · FBX</small></button><div id="asset-pending" class="asset-pending" aria-live="polite"></div><p id="asset-upload-hint" class="asset-upload-hint"></p></div><aside id="asset-add-settings" class="asset-add-settings"></aside></div>
+      </section>
+    </div>
+
+    <div id="folder-permission-backdrop" class="modal-backdrop" hidden>
+      <section class="help-modal" role="dialog" aria-modal="true" aria-labelledby="folder-permission-title"><h2 id="folder-permission-title">Открыть папку библиотеки</h2><p id="folder-permission-name"></p><p>Браузер запрашивает повторный доступ к папке. Файлы остаются на диске.</p><button id="folder-permission-open" class="library-accent">Разрешить доступ</button><p id="folder-permission-status" aria-live="polite"></p></section>
+    </div>
+    <div id="help-backdrop" class="modal-backdrop" hidden>
+      <div class="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title"><div class="modal-inline-title"><h2 id="help-title">Управление PerspectiveVTT</h2><button id="close-help" class="modal-x" aria-label="Закрыть">×</button></div>
+        <p>Внизу находятся сцены, карты и миниатюры. Выбери категорию и перетащи элемент на поле. Новые элементы добавляются через кнопку «Библиотека».</p>
+        <div class="help-list" data-only-2d><div><kbd>ЛКМ по токену</kbd><span>Выбрать и переместить</span></div><div><kbd>ЛКМ по пустому месту / ПКМ / СКМ</kbd><span>Сдвинуть карту</span></div><div><kbd>Колесо</kbd><span>Масштаб к курсору</span></div><div><kbd>WASD / стрелки</kbd><span>Перемещение обзора</span></div><div><kbd>Z / C</kbd><span>Поворот токена</span></div><div><kbd>Delete / Ctrl+D</kbd><span>Удалить / дублировать</span></div></div><div class="help-list" data-only-3d><div><kbd>Камера → Обзор</kbd><span>WASD — движение, колесо — приблизиться/отдалиться, ЛКМ по пустому месту — сдвиг кадра, ПКМ — поворот взгляда, зажатое колёсико + мышь — вращение камеры вокруг точки на поле. Q/E — высота, Shift — быстрее.</span></div><div><kbd>Камера → За фигуркой</kbd><span>Выбери фигурку; WASD — переместить, ПКМ + мышь — повернуть её и камеру, колесо — дистанция</span></div><div><kbd>⌖ Захватить курсор</kbd><span>Свободно осматриваться мышью; Esc — отпустить курсор</span></div><div><kbd>Выбери фигурку</kbd><span>Кнопки вокруг неё: ↶/↷ — поворот по 15°, ⟳ — плавное вращение, −/↕/+ — масштаб</span></div><div><kbd>Z / C</kbd><span>Повернуть выбранную фигурку на 15°</span></div><div><kbd>Q / E за фигуркой</kbd><span>Повернуть фигурку с клавиатуры</span></div><div><kbd>ЛКМ по фигурке</kbd><span>Выбрать и перетащить</span></div><div><kbd>V / R / H</kbd><span>Выбор / линейка / рука</span></div><div><kbd>Esc / F</kbd><span>Открепиться от фигурки и продолжить обзор</span></div><div><kbd>Delete / Ctrl+D</kbd><span>Удалить / дублировать</span></div></div>
+        <p class="muted-note">У ГМа данные хранятся в библиотеке, у игроков материалы сцены находятся в памяти вкладки. Расширения открываются значком слева, сетевая партия — справа.</p>
+        <button id="help-done" class="primary full">Понятно</button>
+      </div>
+    </div>
+
+    <input type="file" id="asset-batch-input" accept=".glb,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga" multiple hidden />
+    <input type="file" id="figure-input" accept=".glb,.fbx,model/gltf-binary" hidden />
+    <input type="file" id="prop-input" accept=".glb,.fbx,model/gltf-binary" hidden />
+    <input type="file" id="texture-input" accept="image/png,image/jpeg,image/webp" hidden />
+    <input type="file" id="map-input" accept=".glb,.fbx,model/gltf-binary" hidden />
+    <div id="toast" class="toast" aria-live="polite"></div>
+    <div id="fatal-error" class="fatal-error" hidden></div>
+  </main>
+  <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+  <script type="module" src="./src/boot.js"></script>
+</body>
+</html>
