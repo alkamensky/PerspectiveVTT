@@ -1,0 +1,68 @@
+import { $, html, gridLabel, niceName } from './dom.js';
+import { attachPreview } from './previews.js';
+import { bindAssetDrag } from './assetDrag.js';
+import { characterDescriptor } from '../core/characters.js';
+
+export function createLibraryBrowser({ state, activateAsset, libraryAction, showAdd, closeLibrary, folderUI }) {
+
+  async function render(entries, isCurrent, folders = [], allEntries = entries) {
+    const body = $('library-body');
+    body.replaceChildren();
+    const heading = document.createElement('div');
+    heading.className = 'library-results';
+    heading.textContent = `${state.libraryFolder[state.libraryCategory] ? entries.length : allEntries.length} ${state.libraryCategory === 'scenes' ? 'сцен' : 'материалов'} · Перетащи в папку или за край окна на стол`;
+    body.append(folderUI.toolbar(), heading);
+    const grid = document.createElement('div');
+    grid.className = 'library-grid';
+    body.appendChild(grid);
+    for (const folder of folders) grid.appendChild(folderUI.card(folder, allEntries.filter(item => state.project.libraryMembership?.[state.libraryCategory]?.[item.id] === folder.id)));
+    if (!entries.length && !folders.length) {
+      const empty = document.createElement('button');
+      empty.className = 'library-empty';
+      empty.innerHTML = '<span>＋</span><strong>Здесь пока пусто</strong><small>Добавь материалы или измени поиск</small>';
+      empty.onclick = () => showAdd();
+      grid.appendChild(empty);
+    }
+    for (let item of entries) {
+      item = { ...item, base: state.project.assetBaseDefaults?.[item.id] ?? item.base, modelSize: state.project.assetSizeDefaults?.[item.id] ?? item.modelSize };
+      const scene = item.figures ? item : null;
+      const image = item.kind === 'image';
+      const name = scene ? item.name : niceName(item.sourceName || item.name);
+      const descriptor = item.isCharacter ? characterDescriptor(item, state.view.is2d) : scene ? { kind: 'scene', id: item.id, name, origin: 'scenes' }
+        : { kind: image ? 'image' : item.mediaType === 'image' ? 'token' : item.kind === 'map' ? 'map' : 'glb', id: item.id, name, origin: state.libraryCategory, base: item.base, modelSize: item.modelSize };
+      const card = document.createElement('article');
+      card.className = 'library-asset-card';
+      const art = document.createElement('button');
+      art.type = 'button'; art.className = `library-card-art category-${state.libraryCategory}`;
+      bindAssetDrag(art, descriptor);
+      art.title = `${name} — перетащи на стол или открой двойным нажатием`;
+      const format = item.isCharacter ? [item.tokenAssetId ? '2D' : '', item.modelAssetId ? '3D' : ''].filter(Boolean).join(' · ') : scene ? `${item.config.perspective === '2d' ? '2D' : '3D'} · ${gridLabel(item.config.grid)}` : image || item.mediaType === 'image' ? '2D' : item.sourceFormat || 'GLB';
+      art.innerHTML = `<span class="asset-format">${html(format)}</span><span class="library-card-symbol">${scene ? '▧' : image ? '▰' : '◈'}</span>`;
+      art.onclick = () => { for (const child of grid.children) child.classList.remove('is-selected'); card.classList.add('is-selected'); };
+      const useAsset = async () => { await activateAsset(descriptor); closeLibrary(); };
+      art.addEventListener('dblclick', useAsset);
+      const footer = document.createElement('div'); footer.className = 'library-card-footer';
+      const title = document.createElement('strong'); title.textContent = name; title.title = name;
+      const detail = document.createElement('small');
+      detail.textContent = item.isCharacter ? '' : scene ? `${item.config.cols} × ${item.config.rows}${item.id === state.active?.id ? ' · Открыта' : ''}` : item.sourceName || item.name;
+      const use = document.createElement('button'); use.className = 'library-use';
+      use.textContent = scene ? 'Открыть' : 'На стол';
+      use.onclick = useAsset;
+      footer.append(title, detail, use);
+      if (item.isCharacter) {
+        const edit = document.createElement('button'); edit.className = 'character-edit'; edit.textContent = '✎'; edit.title = 'Свойства персонажа';
+        edit.onclick = () => state.characterManager.show(item.id); footer.appendChild(edit); state.characterManager?.bind(card, item);
+      }
+      if (scene) {
+        const edit = document.createElement('button'); edit.className = 'library-edit';
+        edit.textContent = '✎'; edit.title = 'Настройки сцены';
+        edit.onclick = () => libraryAction({ dataset: { action: 'edit-scene', id: item.id } });
+        footer.appendChild(edit);
+      }
+      card.append(art, footer); grid.appendChild(card);
+      const preview = item.previewAsset || item;
+      if (!state.view.is2d || preview.kind === 'image' || preview.mediaType === 'image' || item.config?.perspective === '2d') attachPreview(art, preview, isCurrent);
+    }
+  }
+  return { render };
+}

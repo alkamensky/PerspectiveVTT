@@ -1,0 +1,5 @@
+# Replace the example hostname with a domain pointing to your own VPS.
+game.example.org {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:5180
+}

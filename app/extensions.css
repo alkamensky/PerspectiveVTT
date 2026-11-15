@@ -1,0 +1,32 @@
+.extensions-modal { width:min(760px,94vw); max-height:86vh; overflow:auto; padding:24px; background:#142333; color:#dce6ef; border:1px solid #496075; border-radius:18px; box-shadow:0 24px 90px #0009; }
+.extensions-modal header,.extension-pane-head,.extension-row-controls,#extension-install-form>div { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.extensions-modal header { justify-content:space-between; }
+.extensions-modal h2 { margin:0; }
+.extensions-modal p { line-height:1.5; color:#a8bbcc; }
+#extension-url { flex:1; min-width:200px; }
+#extension-status { min-height:24px; }
+.extension-row { padding:16px 0; border-top:1px solid #33485c; }
+.extension-row p { margin:8px 0; }
+.extension-row small { display:block; color:#adc7dd; margin-bottom:10px; }
+.extension-permission { display:flex; gap:10px; margin:12px 0; }
+#extensions-review:not(:empty) { border:1px solid #58738b; border-radius:10px; padding:16px; margin-bottom:18px; }
+.extension-pane { position:absolute; z-index:8; top:125px; left:16px; width:380px; height:520px; min-width:280px; min-height:180px; max-width:calc(100vw - 110px); max-height:calc(100vh - 210px); resize:both; overflow:hidden; background:#142333; border:1px solid #496075; border-radius:12px; box-shadow:0 18px 60px #0008; display:flex; flex-direction:column; }
+.extension-pane[hidden] { display:none; }
+.extension-pane-head { padding:8px 12px; justify-content:space-between; border-bottom:1px solid #33485c; flex-shrink:0; cursor:move; touch-action:none; }
+.extension-pane iframe { width:100%; flex:1; min-height:0; border:0; background:#142333; }
+.extensions-dock { position:absolute; z-index:8; top:76px; left:22px; }
+.extensions-dock>.round-control { color:#d7e3ee; }
+.extensions-dock>.round-control[aria-expanded="true"] { color:#f4c58c; border-color:#b68b5f; background:#40372f; }
+.extensions-dropdown { position:absolute; top:calc(100% + 8px); left:0; display:flex; flex-direction:column; gap:4px; width:50px; padding:4px; max-height:calc(100vh - 165px); overflow-y:auto; scrollbar-width:thin; background:#142333f5; border:1px solid #647f9666; border-radius:11px; box-shadow:0 12px 30px #0006; }
+.extension-launchers { display:flex; flex-direction:column; gap:4px; }
+.extension-icon { display:grid; place-items:center; width:40px; height:40px; flex-shrink:0; border:1px solid transparent; border-radius:7px; background:transparent; color:#cbd8e5; padding:8px; }
+.extension-icon:hover,.extension-icon:focus-visible { background:#304255; border-color:#7890a5; color:#ffdbac; }
+.extension-icon:focus-visible { outline:2px solid #a3daca; outline-offset:-2px; }
+.extension-icon .hud-icon { width:22px; height:22px; }
+.extension-manage { border-top-color:#647f9644; border-radius:0 0 7px 7px; }
+.hud-tooltip { position:fixed; z-index:60; max-width:min(280px,calc(100vw - 100px)); transform:translateY(-50%); padding:7px 10px; border:1px solid #647f96; border-radius:6px; background:#182a3c; color:#e6edf3; font-size:12px; line-height:1.4; box-shadow:0 6px 18px #0005; pointer-events:none; overflow-wrap:anywhere; }
+.extension-actions { position:absolute; z-index:8; left:16px; bottom:110px; display:flex; gap:6px; max-width:calc(100vw - 130px); flex-wrap:wrap; }
+.extension-actions[hidden],.extension-launchers[hidden] { display:none; }
+.extension-actions button { white-space:nowrap; padding:6px 10px; font-size:12px; }
+
+@media(max-width:760px) { .extensions-dock { top:58px; left:10px; } }

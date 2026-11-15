@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 1,
+  "id": "org.hollowtable.initiative",
+  "name": "Инициатива и HP",
+  "icon": "initiative",
+  "version": "1.0.0",
+  "author": "PerspectiveVTT",
+  "description": "Открытый пример: инициатива, здоровье миниатюр, выбор, камера и действие поворота на поле.",
+  "audience": "everyone",
+  "entry": "./index.html",
+  "permissions": ["scene.read", "scene.write", "selection", "storage", "ui", "camera", "overlays"]
+}
