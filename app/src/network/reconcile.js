@@ -4,8 +4,25 @@ function configKey(config) {
   return JSON.stringify(Object.keys(normalized).sort().map(key => [key, normalized[key]]));
 }
 
-export function createRoomReconciler({ state, refresh, persist, extensions, refreshCameraBlock, notify }) {
-  let dirty = false, running = false, sceneId = state.active.id;
+export function createRoomReconciler({ state, refresh, persist, extensions, refreshCameraBlock, notify, initialLoad = false, onSceneReady = () => {} }) {
+  let dirty = false, running = false, sceneId = initialLoad ? null : state.active.id;
+  const loading = new Map();
+  const visualKey = figure => JSON.stringify([figure.kind, figure.assetId, figure.appearance]);
+  function loadFigure(figure, scene) {
+    const key = visualKey(figure), token = {};
+    const pending = loading.get(figure.id);
+    if (pending?.key === key && pending.sceneId === scene.id) return;
+    loading.set(figure.id, { key, sceneId: scene.id, token });
+    const current = () => loading.get(figure.id)?.token === token && state.active.id === scene.id
+      && state.active.figures.some(f => f.id === figure.id && visualKey(f) === key);
+    Promise.resolve(state.view.addItem(figure)).then(() => {
+      if (current() && state.view.entries.has(figure.id)) refresh();
+    }).catch(error => {
+      if (current()) notify(`Модель «${figure.name}»: ${error.message}`, true);
+    }).finally(() => {
+      if (loading.get(figure.id)?.token === token) loading.delete(figure.id);
+    });
+  }
   async function render() {
     if (running) return;
     running = true;
@@ -20,12 +37,20 @@ export function createRoomReconciler({ state, refresh, persist, extensions, refr
           state.networkLoading = true; refreshCameraBlock();
         }
         if (sceneId !== scene.id) {
-          state.view.clearItems(); sceneId = scene.id;
+          state.view.clearItems(); loading.clear();
           for (const container of state.view.models.modelTemplates.values()) container.dispose();
           state.view.models.modelTemplates.clear();
           extensions()?.changed('openScene');
         }
-        if (configChanged) await state.view.configure(scene.config, true);
+        if (configChanged || sceneId !== scene.id) {
+          try { await state.view.configure(scene.config, true); }
+          catch (error) {
+            if (state.active.id !== scene.id) { dirty = true; continue; }
+            throw error;
+          }
+        }
+        if (state.active.id !== scene.id) { dirty = true; continue; }
+        sceneId = scene.id;
         const ids = new Set(scene.figures.map(f => f.id));
         for (const id of [...state.view.entries.keys()]) if (!ids.has(id) && !state.draggingAsset) state.view.removeItem(id);
         for (const figure of scene.figures) {
@@ -34,8 +59,7 @@ export function createRoomReconciler({ state, refresh, persist, extensions, refr
           if (entry && entry.record.assetId === figure.assetId && entry.record.kind === figure.kind && JSON.stringify(entry.record.appearance) === JSON.stringify(figure.appearance)) {
             if (JSON.stringify(entry.record) !== JSON.stringify(figure)) state.view.updateItem(figure);
           } else {
-            try { await state.view.addItem(figure); }
-            catch (error) { notify(`Модель «${figure.name}»: ${error.message}`, true); }
+            loadFigure(figure, scene);
           }
         }
         const refs = assetReferences(state.project);
@@ -44,7 +68,10 @@ export function createRoomReconciler({ state, refresh, persist, extensions, refr
         persist();
       }
     } catch (e) { notify('Ошибка синхронизации: ' + e.message, true); }
-    finally { running = false; state.networkLoading = false; refreshCameraBlock(); }
+    finally {
+      running = false; state.networkLoading = false; refreshCameraBlock(); onSceneReady();
+      if (dirty) queueMicrotask(render);
+    }
   }
   return project => {
     state.project = project; state.active = project.scenes.find(s => s.id === project.activeId);

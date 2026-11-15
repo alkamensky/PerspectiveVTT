@@ -15,7 +15,7 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     $('network-public-url').value = savedManualURL || localStorage.getItem('hollowtable-public-url-v1') || '';
   } catch {}
   const uploaded = new Set();
-  const reconciler = createRoomReconciler({ state, refresh, persist, refreshCameraBlock, notify, extensions });
+  const reconciler = createRoomReconciler({ state, refresh, persist, refreshCameraBlock, notify, extensions, initialLoad: !!room });
   function block() { state.networkModal = !$('network-backdrop').hidden; refreshCameraBlock(); }
   function text(message) { $('network-status').textContent = message; }
   function localHosting() { return !room && (current ? current.base === setup?.url : $('network-mode').value !== 'remote'); }

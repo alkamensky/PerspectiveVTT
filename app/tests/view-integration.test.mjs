@@ -35,6 +35,47 @@ test('room position packets preserve an active drag and its captured pointer', a
   } finally { view.dispose(); }
 });
 
+test('a pending model does not hold back remote positions of ready figures', async () => {
+  const { state, commands, view } = fixture(); state.view = view;
+  state.active.figures = [];
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const container = { instantiateModelsToScene: () => ({ rootNodes: [], animationGroups: [], dispose() {} }) };
+  view.models.getContainer = () => waiting;
+  try {
+    await view.configure(state.active.config);
+    const ready = commands.addFigure(makeFigure('stock', 'Ready', { x: .5, z: .5 }));
+    await view.addItem(ready);
+    commands.addFigure(makeFigure('glb', 'Slow', { x: 2.5, z: .5 }, 'slow'));
+    const reconcile = createRoomReconciler({ state, refresh() {}, persist() {}, extensions: () => null, notify: message => assert.fail(message), refreshCameraBlock() {} });
+    reconcile(structuredClone(state.project));
+    const moved = structuredClone(state.project); moved.scenes[0].figures[0].position.x = 9.5;
+    reconcile(moved);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(view.entries.get(ready.id).root.position.x, 9.5);
+  } finally { release(container); await new Promise(resolve => setImmediate(resolve)); view.dispose(); }
+});
+
+test('switching scenes ignores an aborted load from the previous scene', async () => {
+  const { state, commands, view } = fixture(); state.view = view;
+  state.active.figures = [];
+  const notifications = []; let rejectLoad;
+  view.models.getContainer = () => new Promise((resolve, reject) => { rejectLoad = reject; });
+  try {
+    await view.configure(state.active.config);
+    commands.addFigure(makeFigure('glb', 'Obsolete', { x: .5, z: .5 }, 'old'));
+    const reconcile = createRoomReconciler({ state, refresh() {}, persist() {}, extensions: () => null, notify: message => notifications.push(message), refreshCameraBlock() {} });
+    reconcile(structuredClone(state.project));
+    await new Promise(resolve => setImmediate(resolve));
+    const next = structuredClone(state.project); next.scenes[0].id = 'next'; next.activeId = 'next'; next.scenes[0].figures = [];
+    reconcile(next);
+    rejectLoad(new DOMException('The operation was aborted.', 'AbortError'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(notifications, []);
+    assert.equal(view.entries.size, 0);
+  } finally { view.dispose(); }
+});
+
 test('replaced asynchronous model loads cannot resurrect a second miniature or ring', async () => {
   const { view } = fixture(); const pending = []; let instances = 0;
   view.models.getContainer = () => new Promise(resolve => pending.push(resolve));
