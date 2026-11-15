@@ -1,0 +1,6 @@
+/*
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff
+
+# Do not add X-Frame-Options: DENY/SAMEORIGIN or a restrictive frame-ancestors:
+# the extension must be embeddable by a local PerspectiveVTT host.

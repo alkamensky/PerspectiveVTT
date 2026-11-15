@@ -44,3 +44,14 @@ Thumbs.db
 !/tests/fixtures/morph-test.fbx
 
 /.obsidian/
+
+# Ship the full portable runtime, including its production dependencies
+!/game/
+!/game/**
+# Keep future user-generated data out of the shipped runtime
+/game/**/assets/
+/game/**/rooms/
+/game/**/campaigns/
+/game/**/profile/
+/game/**/logs/
+/game/**/.env

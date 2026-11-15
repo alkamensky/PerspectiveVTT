@@ -15,7 +15,8 @@
     "desktop:smoke": "node scripts/desktop-smoke.mjs",
     "campaigns:smoke": "node scripts/campaigns-smoke.mjs",
     "hud:smoke": "node scripts/compact-hud-smoke.mjs",
-    "two-d:smoke": "node scripts/two-d-smoke.mjs"
+    "two-d:smoke": "node scripts/two-d-smoke.mjs",
+    "verify:game": "node scripts/verify-game.mjs"
   },
   "dependencies": {
     "@silentbot1/nat-api": "0.4.9",
