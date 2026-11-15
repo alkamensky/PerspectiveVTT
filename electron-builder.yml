@@ -1,0 +1,35 @@
+appId: org.perspectivevtt.desktop
+productName: PerspectiveVTT
+asar: false
+npmRebuild: false
+directories:
+  output: release/0.10.0
+files:
+  - desktop/**
+  - server/**
+  - src/**
+  - sdk/**
+  - examples/extensions/**
+  - '*.html'
+  - '*.css'
+  - server.mjs
+  - room-server.mjs
+  - scripts/configure-direct-windows.ps1
+  - LICENSE
+  - README.md
+  - DESKTOP.md
+  - package.json
+win:
+  icon: desktop/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  artifactName: PerspectiveVTT-Setup-${version}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: PerspectiveVTT
+  deleteAppDataOnUninstall: false

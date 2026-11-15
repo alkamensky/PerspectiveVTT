@@ -1,0 +1,238 @@
+import { RoomConnection, roomRequest } from '../network/client.js';
+import { createRoomReconciler } from '../network/reconcile.js';
+import { assetReferences, clone } from '../network/protocol.js';
+import { getAsset } from '../storage.js';
+import { SESSION_KEY, OWNER_SESSION_KEY } from '../network/bootstrap.js';
+import { serverOrigin, invitationURL } from '../network/invitations.js';
+
+export function installMultiplayer({ state, session, room, notify, persist, flush, refresh, refreshCameraBlock, extensions }) {
+  const $ = id => document.getElementById(id);
+  let current = null, setup, uploading = false;
+  let manualURL = '';
+  try {
+    const savedManualURL = localStorage.getItem('hollowtable-public-url-v2') || '';
+    try { manualURL = savedManualURL ? serverOrigin(savedManualURL) : ''; } catch {}
+    $('network-public-url').value = savedManualURL || localStorage.getItem('hollowtable-public-url-v1') || '';
+  } catch {}
+  const uploaded = new Set();
+  const reconciler = createRoomReconciler({ state, refresh, persist, refreshCameraBlock, notify, extensions });
+  function block() { state.networkModal = !$('network-backdrop').hidden; refreshCameraBlock(); }
+  function text(message) { $('network-status').textContent = message; }
+  function localHosting() { return !room && (current ? current.base === setup?.url : $('network-mode').value !== 'remote'); }
+  function updateInvitations() {
+    if (!current) return;
+    const local = localHosting(), network = setup?.hosting;
+    const internet = local ? manualURL || $('network-internet-address').value || network?.publicURL : current.publicURL || current.base;
+    const lan = local ? $('network-lan-address').value || network?.lanURLs[0] : '';
+    $('network-invite').value = invitationURL(internet, current.id, current.inviteToken);
+    $('network-invite-label').textContent = manualURL && local ? 'Приглашение · указанный тобой адрес' : 'Приглашение через интернет';
+    $('network-reachability').textContent = internet ? 'Адрес подготовлен. Подключение из сети игрока ещё не проверено.' : 'Интернет-адрес не получен. Локальное приглашение доступно отдельно и подходит только для одной сети.';
+    const external = local ? network?.externalCheck : null;
+    const checked = external?.results?.find(result => result.url === internet);
+    const checkMessages = {
+      confirmed: 'Сервер PerspectiveVTT ответил на внешнюю проверку.',
+      blocked: 'Внешний адрес найден, но проверка извне не смогла подключиться к игровому порту. VPN может показывать адрес своего сервера; также возможны CGNAT или закрытый входящий доступ.',
+      'different-service': 'Адрес отвечает, но ваш PerspectiveVTT не подтвердил проверку. Ссылка может вести на другой сервер или прокси.',
+      unknown: 'Адрес получен, но внешняя проверка не завершилась. Приглашение можно передать игроку для проверки.',
+    };
+    if (checked) $('network-reachability').textContent = checkMessages[checked.status] || $('network-reachability').textContent;
+    else if (!internet && external?.message) $('network-reachability').textContent = external.message;
+    $('network-reachability').dataset.status = checked?.status || 'not-tested';
+    $('network-copy-invite').textContent = ['blocked', 'different-service'].includes(checked?.status) ? 'Копировать ссылку для проверки' : 'Копировать приглашение';
+    if (local && network?.firewall?.status === 'unconfirmed') $('network-reachability').textContent += ' ' + network.firewall.message;
+    $('network-copy-invite').disabled = !$('network-invite').value;
+    $('network-lan-row').hidden = !local || !network?.lanURLs.length;
+    $('network-lan-invite').value = invitationURL(lan, current.id, current.inviteToken);
+    // Persist the effective invitation address so returning to a room preserves it.
+    current.publicURL = internet || lan || '';
+    try {
+      for (const [storage, key] of [[sessionStorage, SESSION_KEY], [localStorage, OWNER_SESSION_KEY]]) {
+        const saved = JSON.parse(storage.getItem(key) || 'null');
+        if (saved?.id === current.id && current.session.role === 'gm') storage.setItem(key, JSON.stringify({ ...saved, publicURL: current.publicURL }));
+      }
+    } catch {}
+  }
+  function displayHosting() {
+    $('network-hosting').hidden = !localHosting();
+    const previous = $('network-lan-address').value;
+    $('network-lan-address').replaceChildren(...(setup?.hosting?.lanURLs || []).map(url => {
+      const address = new URL(url).hostname;
+      const name = setup.hosting.diagnostics?.interfaces?.find(item => item.address === address)?.name;
+      return new Option(name ? `${name} · ${url}` : url, url);
+    }));
+    if (setup?.hosting?.lanURLs.includes(previous)) $('network-lan-address').value = previous;
+    else if (setup?.hosting?.zeroTierURLs?.length) $('network-lan-address').value = setup.hosting.zeroTierURLs[0];
+    const selectedInternet = $('network-internet-address').value;
+    const internetURLs = setup?.hosting?.internetURLs || (setup?.hosting?.publicURL ? [setup.hosting.publicURL] : []);
+    $('network-internet-address').replaceChildren(...internetURLs.map(url => new Option(url, url)));
+    const confirmedURL = setup?.hosting?.externalCheck?.results?.find(result => result.status === 'confirmed')?.url;
+    if (confirmedURL && internetURLs.includes(confirmedURL)) $('network-internet-address').value = confirmedURL;
+    else if (internetURLs.includes(selectedInternet)) $('network-internet-address').value = selectedInternet;
+    $('network-internet-address-row').hidden = !localHosting() || internetURLs.length < 2 || !!manualURL;
+    $('network-auto-address').hidden = !manualURL;
+    $('network-hosting-status').textContent = manualURL ? 'Используется твой внешний адрес. Доступность из интернета не проверена.' : setup?.hosting?.message || 'Локальный сервер партии недоступен. Перезапусти PerspectiveVTT.';
+    updateInvitations();
+  }
+  async function loadSetup(path = '/api/multiplayer/setup', method = 'GET', body) {
+    const response = await fetch(path, { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    const data = await response.json();
+    if (!response.ok || data.error) throw new Error(data.error || 'Не удалось настроить подключение.');
+    if (data.setupVersion !== 5) throw new Error('Код игры обновлён, но запущен старый процесс сервера. Закрой прежнее окно запуска PerspectiveVTT и запусти игру заново.');
+    setup = data; displayHosting();
+  }
+  function display(connection) {
+    state.networkBlocked = !connection.connected; refreshCameraBlock();
+    $('network-indicator').textContent = connection.message || 'Подключение…';
+    $('save-status').textContent = connection.connected ? '● Сетевая партия' : '○ Нет связи с комнатой';
+    $('network-members').replaceChildren(...(connection.members || []).map(m => { const e = document.createElement('div'); e.textContent = `${m.role === 'gm' ? '◆ ГМ' : '● Игрок'} · ${m.name}`; return e; }));
+    if (!uploading) text(connection.message || 'Подключение…');
+    if (session.role === 'gm' && !room) uploadMaterials();
+  }
+  async function uploadMaterials() {
+    if (!current?.connected || uploading || current.session.role !== 'gm' || room) return;
+    uploading = true;
+    try {
+      const refs = [...assetReferences(current.canonical)];
+      for (let i = 0; i < refs.length; i++) {
+        const id = refs[i]; if (uploaded.has(id) || current.catalog.some(a => a.id === id)) continue;
+        if (!assetReferences(current.canonical).has(id)) continue;
+        text(`Передача материалов: ${i + 1} / ${refs.length}…`);
+        const asset = await getAsset(id); if (!asset) throw new Error('Файл отсутствует в библиотеке ГМа: ' + id);
+        const response = await fetch(`${current.base}/api/rooms/${current.id}/assets/${encodeURIComponent(id)}`, { method: 'POST', headers: { Authorization: `Bearer ${current.token}`, 'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify({ name: asset.name, kind: asset.kind })) }, body: asset.blob, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(120000) });
+        if (!response.ok) throw new Error((await response.json()).error || 'Ошибка передачи файла.');
+        uploaded.add(id);
+      }
+      text('Материалы текущей сцены переданы.');
+    } catch (e) { text(e.message); notify('Передача материалов: ' + e.message, true); }
+    finally { uploading = false; }
+  }
+  function attach(connection, credentials) {
+    current?.dispose(); current = connection; uploaded.clear();
+    Object.assign(session, connection.session);
+    state.roomSession = true;
+    if (credentials) { sessionStorage.setItem(SESSION_KEY, JSON.stringify(credentials)); if (connection.session.role === 'gm') localStorage.setItem(OWNER_SESSION_KEY, JSON.stringify(credentials)); }
+    connection.listeners.add(display);
+    connection.attach({ state, apply: reconciler, onError: message => notify(message, true) });
+    $('network-create-form').hidden = true; $('network-connected').hidden = false;
+    $('network-close-room').hidden = connection.session.role !== 'gm';
+    $('network-upload').hidden = connection.session.role !== 'gm';
+    $('network-invite-row').hidden = !connection.inviteToken;
+    displayHosting();
+    display(connection); if (!connection.ws) connection.connect();
+  }
+  $('open-network').onclick = async () => {
+    $('network-backdrop').hidden = false; block();
+    if (room) return;
+    $('network-create').disabled = true;
+    try { await loadSetup(); }
+    catch (e) { text(e.message); }
+    finally { $('network-create').disabled = !setup && $('network-mode').value !== 'remote'; }
+    if (current) return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(OWNER_SESSION_KEY) || 'null');
+      $('network-resume').hidden = !saved;
+    } catch {}
+  };
+  $('network-mode').onchange = () => {
+    const remote = $('network-mode').value === 'remote';
+    $('network-remote').hidden = !remote;
+    $('network-server').required = remote; $('network-key').required = remote;
+    $('network-create').disabled = !remote && !setup;
+    displayHosting();
+  };
+  $('network-lan-address').onchange = updateInvitations;
+  $('network-internet-address').onchange = updateInvitations;
+  $('network-internet').onclick = async () => {
+    $('network-internet').disabled = true; $('network-hosting-status').textContent = 'Настраиваю роутер…';
+    if (current) $('network-reachability').textContent = 'Подготавливаю приглашение и проверяю доступ извне…';
+    try { await loadSetup('/api/multiplayer/internet', 'POST', { recheck: true }); }
+    catch (e) { $('network-hosting-status').textContent = e.message; if (current && !$('network-invite').value) $('network-reachability').textContent = 'Не удалось получить интернет-адрес: ' + e.message; }
+    finally { $('network-internet').disabled = false; }
+  };
+  $('network-copy-diagnostics').onclick = async () => {
+    try {
+      await loadSetup();
+      const report = JSON.stringify({ app: 'PerspectiveVTT', nodeConnection: 'direct', hosting: setup.hosting, browser: navigator.userAgent, manualAddress: manualURL || null }, null, 2);
+      $('network-diagnostics').value = report;
+      try { await navigator.clipboard.writeText(report); text('Диагностика скопирована: адреса интерфейсов, порт и UPnP; ключи и данные партии не включены.'); }
+      catch { $('network-diagnostics').hidden = false; $('network-diagnostics').select(); text('Выделенная диагностика: нажми Ctrl+C.'); }
+    } catch (e) { text(e.message); }
+  };
+  $('network-apply-url').onclick = () => {
+    try {
+      const value = $('network-public-url').value.trim();
+      manualURL = value ? serverOrigin(value) : '';
+      localStorage.setItem('hollowtable-public-url-v2', manualURL);
+      displayHosting();
+    } catch (e) { $('network-hosting-status').textContent = e.message; }
+  };
+  $('network-auto-address').onclick = () => {
+    manualURL = ''; $('network-public-url').value = '';
+    localStorage.removeItem('hollowtable-public-url-v1'); localStorage.removeItem('hollowtable-public-url-v2'); displayHosting();
+  };
+  $('close-network').onclick = () => { $('network-backdrop').hidden = true; block(); };
+  $('network-backdrop').addEventListener('click', e => { if (e.target === $('network-backdrop')) { $('network-backdrop').hidden = true; block(); } });
+  $('network-create-form').onsubmit = async event => {
+    event.preventDefault(); const button = $('network-create'); button.disabled = true;
+    try {
+      const local = $('network-mode').value !== 'remote';
+      if (local && !setup) throw new Error('Перезапусти PerspectiveVTT: локальный сервер партии недоступен.');
+      const base = local ? setup.url : serverOrigin($('network-server').value), key = local ? setup.key : $('network-key').value.trim();
+      const project = clone(state.project);
+      for (const record of project.extensions || []) for (const field of ['entry', 'manifestUrl']) {
+        const url = new URL(record.manifest[field]);
+        if (url.origin === window.location.origin && url.pathname.startsWith('/examples/extensions/')) record.manifest[field] = base + url.pathname;
+      }
+      text('Открываю партию…');
+      const snapshot = await roomRequest(base, '/api/rooms', { token: key, body: { name: $('network-room-name').value.trim() || state.active.name, project } });
+      const status = await roomRequest(base, '/api/rooms/status');
+      const credentials = { base, id: snapshot.id, token: snapshot.token, inviteToken: snapshot.inviteToken, publicURL: status.publicURL || (setup?.url === base ? setup.publicURL : base) };
+      attach(new RoomConnection(credentials, snapshot), credentials);
+      if (local && !setup.hosting.localOnly && (setup.hosting.status === 'idle' || setup.hosting.externalCheck?.status === 'not-tested')) await $('network-internet').onclick();
+    } catch (e) { text('Не удалось открыть партию: ' + e.message); }
+    finally { button.disabled = false; }
+  };
+  $('network-resume').onclick = async () => {
+    try {
+      let saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(OWNER_SESSION_KEY));
+      let snapshot;
+      try { snapshot = await roomRequest(saved.base, `/api/rooms/${saved.id}/session`, { token: saved.token }); }
+      catch (e) {
+        const local = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(saved.base).hostname);
+        if (!local || !setup || setup.url === saved.base) throw e;
+        snapshot = await roomRequest(setup.url, `/api/rooms/${saved.id}/session`, { token: saved.token });
+        saved = { ...saved, base: setup.url };
+      }
+      attach(new RoomConnection(saved, snapshot), saved);
+      if (localHosting() && !setup.hosting.localOnly && setup.hosting.externalCheck?.status === 'not-tested') await $('network-internet').onclick();
+    }
+    catch (e) { text(e.message); }
+  };
+  $('network-copy-invite').onclick = async () => {
+    try { await navigator.clipboard.writeText($('network-invite').value); text('Ссылка скопирована.'); }
+    catch { $('network-invite').select(); text('Выделенная ссылка: нажми Ctrl+C.'); }
+  };
+  $('network-copy-lan').onclick = async () => {
+    try { await navigator.clipboard.writeText($('network-lan-invite').value); text('Ссылка для сети скопирована.'); }
+    catch { $('network-lan-invite').select(); text('Выделенная ссылка: нажми Ctrl+C.'); }
+  };
+  $('network-upload').onclick = uploadMaterials;
+  $('network-leave').onclick = () => {
+    current?.dispose(); current = null; sessionStorage.removeItem(SESSION_KEY);
+    if (room) { window.location.href = window.location.origin; return; }
+    state.networkBlocked = false; state.roomSession = false; $('network-indicator').textContent = 'Локальная игра';
+    $('network-create-form').hidden = false; $('network-connected').hidden = true; displayHosting(); block(); text('Ты вышел. Комната сохранена. Для подключения игроков PerspectiveVTT должен быть запущен у хоста.');
+  };
+  $('network-close-room').onclick = async () => {
+    if (!current || !confirm('Закрыть комнату для всех и удалить её серверную копию? Локальная библиотека ГМа останется.')) return;
+    try {
+      await current.waitForIdle(); await flush();
+      const final = await roomRequest(current.base, `/api/rooms/${current.id}`, { token: current.token, method: 'DELETE' });
+      current.canonical = final.project; current.apply(); await flush();
+      localStorage.removeItem(OWNER_SESSION_KEY); $('network-leave').onclick();
+    }
+    catch (e) { text(e.message); }
+  };
+  if (room) attach(room);
+  return { capture: () => current?.capture(), get connection() { return current; }, dispose: () => current?.dispose() };
+}

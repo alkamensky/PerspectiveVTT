@@ -40,5 +40,7 @@ Thumbs.db
 *.blend1
 *.stl
 *.usdz
-!/app/examples/demo-animated-robot.glb
-!/app/tests/fixtures/morph-test.fbx
+!/examples/demo-animated-robot.glb
+!/tests/fixtures/morph-test.fbx
+
+/.obsidian/
