@@ -55,3 +55,7 @@ Thumbs.db
 /game/**/profile/
 /game/**/logs/
 /game/**/.env
+
+/game/**/.env.*
+/game/**/*.pem
+/game/**/*.key

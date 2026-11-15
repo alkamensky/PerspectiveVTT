@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
 const root = new URL('../', import.meta.url);
 const manifest = JSON.parse(await readFile(new URL('.github/portable-0.10.0.sha256.json', root), 'utf8'));
+assert.equal(Object.keys(manifest).length, 1267, 'Incomplete canonical 0.10.0 manifest');
+assert.ok(manifest['PerspectiveVTT.exe'] && manifest['resources/app/package.json']);
+for (const [path, hash] of Object.entries(manifest)) {
+  assert.ok(path && !path.startsWith('/') && !path.includes('\\') && !path.includes(':') && !path.split('/').includes('..'), `Unsafe manifest path: ${path}`);
+  assert.match(hash, /^[a-f0-9]{64}$/, `Invalid hash for ${path}`);
+}
+async function listFiles(directory, prefix = '') {
+  const files = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = prefix + entry.name;
+    if (entry.isDirectory()) files.push(...await listFiles(new URL(entry.name + '/', directory), path + '/'));
+    else { assert.ok(entry.isFile(), `Unexpected link or special file: ${path}`); files.push(path); }
+  }
+  return files;
+}
+assert.deepEqual((await listFiles(new URL('game/', root))).sort(), Object.keys(manifest).sort(), 'Portable folder has extra or missing files');
 for (const [path, expected] of Object.entries(manifest)) {
   const bytes = await readFile(new URL('game/' + path, root));
   assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, `Portable file differs: ${path}`);
