@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { _electron, chromium } from 'playwright';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { makeScene } from '../src/core/project.js';
+
+const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
+await mkdir(join(root, 'artifacts'), { recursive: true });
+const temporary = await mkdtemp(join(root, 'artifacts', 'desktop-smoke-'));
+const profile = join(temporary, 'profile'), assets = join(temporary, 'assets');
+await mkdir(profile); await mkdir(assets);
+const scene = makeScene('Настольная проверка');
+scene.figures = [];
+await writeFile(join(assets, 'project.json'), JSON.stringify({ version: 1, activeId: scene.id, scenes: [scene] }));
+const executablePath = process.env.DESKTOP_EXECUTABLE || join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
+const args = process.env.DESKTOP_EXECUTABLE ? [] : [root];
+const env = { ...process.env, PERSPECTIVEVTT_USER_DATA: profile, HOLLOWTABLE_ASSETS: assets,
+  PERSPECTIVEVTT_CAMPAIGNS: join(temporary, 'campaigns'),
+  HOLLOWTABLE_ROOMS: join(temporary, 'rooms'), PORT: '5196', ROOM_PORT: '0', ROOM_HOST: '127.0.0.1',
+  HOLLOWTABLE_EXTERNAL_CHECK: '0', HOLLOWTABLE_OPEN_BROWSER: '0' };
+// A parent may set this for Node CLI helpers; Electron's main process must not inherit it.
+delete env.ELECTRON_RUN_AS_NODE;
+let desktop, browser;
+const errors = [];
+async function launch() {
+  desktop = await _electron.launch({ executablePath, args, env, timeout: 45000 });
+  const menu = await desktop.firstWindow();
+  menu.on('pageerror', error => errors.push(error.message));
+  await menu.locator('.campaign-open').first().waitFor();
+  const opened = desktop.waitForEvent('window');
+  await menu.locator('.campaign-open').first().click();
+  const page = await opened;
+  page.on('pageerror', error => errors.push(error.message));
+  await page.locator('#active-title').filter({ hasText: /Настольная проверка|Сохранено перед выходом/ }).waitFor({ timeout: 45000 });
+  await page.waitForFunction(() => !!window.perspectiveDesktop && window.BABYLON?.EngineStore.LastCreatedScene?.getMeshByName('floor'));
+  return page;
+}
+async function close() {
+  const exited = desktop.waitForEvent('close');
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.isVisible()).close());
+  await exited;
+  desktop = null;
+  await assert.rejects(fetch('http://127.0.0.1:5196/api/library/status'), 'Local server must stop with the app');
+}
+try {
+  let page = await launch();
+  assert.equal(await page.title(), 'PerspectiveVTT — Virtual Tabletop');
+  assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
+  assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
+  const preferences = await desktop.evaluate(({ BrowserWindow }) => {
+    const p = BrowserWindow.getAllWindows().find(window => window.isVisible()).webContents.getLastWebPreferences();
+    return { sandbox: p.sandbox, contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration };
+  });
+  assert.deepEqual(preferences, { sandbox: true, contextIsolation: true, nodeIntegration: false });
+  const base = new URL(page.url()).origin;
+  const setup = await (await fetch(base + '/api/multiplayer/setup')).json();
+  assert.ok(setup.url);
+  const project = await (await fetch(base + '/api/library/project')).json();
+  const created = await fetch(setup.url + '/api/rooms', { method: 'POST', headers: { Authorization: 'Bearer ' + setup.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Desktop room', project }) });
+  assert.equal(created.status, 201);
+  const owner = await created.json();
+  const roomOrigin = setup.url;
+  browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'msedge' });
+  const player = await browser.newPage();
+  player.on('pageerror', error => errors.push(error.message));
+  await player.goto(roomOrigin + '/?room=' + owner.id + '#invite=' + owner.inviteToken);
+  await player.locator('#room-player-name').fill('Игрок из браузера');
+  await player.locator('#room-join-submit').click();
+  await player.locator('#active-title').filter({ hasText: 'Настольная проверка' }).waitFor({ timeout: 45000 });
+  await page.screenshot({ path: join(root, 'artifacts', 'perspective-vtt-electron.png') });
+  // Edit through the normal UI and close immediately after submitting.
+  await page.locator('#dock-library').click();
+  await page.locator('#library-backdrop').waitFor();
+  await page.locator('[data-library-category=scenes]').click();
+  await page.locator('.library-edit').first().click();
+  await page.locator('#edit-scene-form [name=name]').fill('Сохранено перед выходом');
+  await page.locator('#edit-scene-form [type=submit]').click();
+  await close();
+  assert.equal(JSON.parse(await readFile(join(assets, 'project.json'), 'utf8')).scenes[0].name, 'Сохранено перед выходом');
+  await assert.rejects(fetch(roomOrigin + '/api/rooms/status'), 'Player server must stop with the app');
+  await browser.close(); browser = null;
+  page = await launch();
+  assert.equal(await page.locator('#active-title').textContent(), 'Сохранено перед выходом');
+  await close();
+  assert.deepEqual(errors, []);
+  console.log('Desktop smoke passed: isolated renderer, existing library, browser player, save-on-close, restart, both servers stopped.');
+  console.log('Test data: ' + temporary);
+} finally {
+  await browser?.close();
+  await desktop?.close();
+}
