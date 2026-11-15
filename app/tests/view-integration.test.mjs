@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { createProjectState, makeFigure } from '../src/core/project.js';
 import { createCommands } from '../src/core/commands.js';
 import { normalizeBase } from '../src/core/bases.js';
+import { useRoomStorage } from '../src/storage.js';
 
 // Run actual Babylon meshes/cameras without a GPU or user browser storage.
 const browserWindow = new EventTarget();
@@ -74,6 +75,68 @@ test('switching scenes ignores an aborted load from the previous scene', async (
     assert.deepEqual(notifications, []);
     assert.equal(view.entries.size, 0);
   } finally { view.dispose(); }
+});
+
+test('camera snapshots restore the GM viewpoint in 3D and 2D without sharing later movement', async () => {
+  const a = fixture(), b = fixture();
+  try {
+    for (const perspective of ['3d', '2d']) {
+      await a.view.configure({ ...a.state.active.config, perspective }, true);
+      await b.view.configure({ ...b.state.active.config, perspective }, true);
+      if (perspective === '3d') a.view.camera.orbitView(Math.PI / .005, 20, Babylon.Vector3.Zero());
+      else { a.view.camera.flatCamera.position.x = 6; a.view.camera.flatSpan = 35; a.view.camera.updateFlatBounds(); }
+      const snapshot = a.view.camera.captureView();
+      assert.equal(b.view.camera.restoreView(snapshot), true);
+      assert.deepEqual(b.view.camera.captureView(), snapshot);
+      if (perspective === '3d') b.view.camera.orbitView(80, 0, Babylon.Vector3.Zero());
+      else b.view.camera.panView(80, 0);
+      assert.notDeepEqual(b.view.camera.captureView(), snapshot);
+      assert.deepEqual(a.view.camera.captureView(), snapshot);
+    }
+    assert.equal(b.view.camera.restoreView({ perspective: '3d', position: { x: NaN, y: 0, z: 0 } }), false);
+  } finally { a.view.dispose(); b.view.dispose(); }
+});
+
+test('a removed pending figure can reappear before its download completes', async () => {
+  const { state, commands, view } = fixture(); state.view = view; state.active.figures = [];
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const container = { instantiateModelsToScene: () => ({ rootNodes: [], animationGroups: [], dispose() {} }) };
+  view.models.getContainer = () => waiting;
+  try {
+    await view.configure(state.active.config);
+    const figure = commands.addFigure(makeFigure('glb', 'Reappearing', { x: 2, z: 3 }, 'pending'));
+    const original = structuredClone(state.project);
+    const reconcile = createRoomReconciler({ state, refresh() {}, persist() {}, extensions: () => null, notify: message => assert.fail(message), refreshCameraBlock() {} });
+    reconcile(original);
+    const hidden = structuredClone(original); hidden.scenes[0].figures = []; reconcile(hidden);
+    reconcile(structuredClone(original));
+    release(container); await new Promise(resolve => setImmediate(resolve));
+    assert.ok(view.entries.has(figure.id));
+    assert.equal(view.entries.get(figure.id).root.position.x, 2);
+  } finally { release(container); await new Promise(resolve => setImmediate(resolve)); view.dispose(); }
+});
+
+test('a slow 3D map does not block ready figure movement or show errors after a scene switch', async () => {
+  const { state, commands, view } = fixture(); state.view = view; state.active.figures = [];
+  let rejectLoad; const notifications = [];
+  view.callbacks.onError = message => notifications.push(message);
+  view.models.getContainer = () => new Promise((resolve, reject) => { rejectLoad = reject; });
+  try {
+    await view.configure(state.active.config);
+    const figure = commands.addFigure(makeFigure('stock', 'Ready', { x: 0, z: 0 })); await view.addItem(figure);
+    const reconcile = createRoomReconciler({ state, refresh() {}, persist() {}, extensions: () => null, notify: message => notifications.push(message), refreshCameraBlock() {} });
+    const withMap = structuredClone(state.project); withMap.scenes[0].config.mapId = 'slow-map'; reconcile(withMap);
+    const moved = structuredClone(withMap); moved.scenes[0].figures[0].position.x = 9; reconcile(moved);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(view.entries.get(figure.id).root.position.x, 9);
+    assert.equal(state.networkLoading, false);
+    const next = structuredClone(moved); next.scenes[0].id = 'next'; next.activeId = 'next'; next.scenes[0].config.mapId = null; next.scenes[0].figures = [];
+    reconcile(next);
+    rejectLoad(new DOMException('The operation was aborted.', 'AbortError'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(notifications, []);
+  } finally { rejectLoad?.(new DOMException('Test ended', 'AbortError')); await new Promise(resolve => setImmediate(resolve)); view.dispose(); }
 });
 
 test('replaced asynchronous model loads cannot resurrect a second miniature or ring', async () => {
@@ -448,4 +511,22 @@ test('keyboard translation accelerates to 2.5x speed, stops immediately and rest
     view.setInputBlocked(false); view.handleKey({ code: 'KeyE' }, true); view.tickCamera(.05);
     assert.ok(Math.abs(camera.position.y - 5 - start) < 1e-6);
   } finally { view.dispose(); }
+});
+
+test('simultaneous instances share one model decode while its container is loading', async () => {
+  const { view } = fixture();
+  const original = Babylon.SceneLoader.LoadAssetContainerAsync;
+  let release, decodes = 0;
+  const waiting = new Promise(resolve => { release = resolve; });
+  useRoomStorage({ getAsset: async () => ({ name: 'test.glb', blob: new Blob(['test']) }) });
+  Babylon.SceneLoader.LoadAssetContainerAsync = async () => { decodes++; return waiting; };
+  const container = new Babylon.AssetContainer(view.scene);
+  try {
+    const first = view.models.getContainer('shared'), second = view.models.getContainer('shared');
+    await new Promise(resolve => setImmediate(resolve));
+    release(container);
+    const results = await Promise.all([first, second]);
+    assert.equal(decodes, 1);
+    assert.equal(results[0], results[1]);
+  } finally { release(container); Babylon.SceneLoader.LoadAssetContainerAsync = original; view.dispose(); }
 });

@@ -90,7 +90,7 @@ export class VTTView {
     this.camera.applyPerspective();
     if (!this.is2d && !this.environment) this.environment = new SpaceEnvironment(this.scene);
     this.environment?.mesh.setEnabled(!this.is2d);
-    if (this.is2d) { for (const container of this.models.modelTemplates.values()) container.dispose(); this.models.modelTemplates.clear(); }
+    if (this.is2d) this.models.clearTemplates();
     this.scene.imageProcessingConfiguration.contrast = this.is2d ? 1 : 1.12;
     this.scene.imageProcessingConfiguration.exposure = this.is2d ? 1 : 1.06;
     this.canvas.setAttribute?.('aria-label', this.is2d ? 'Игровое 2D поле' : 'Игровое 3D поле');

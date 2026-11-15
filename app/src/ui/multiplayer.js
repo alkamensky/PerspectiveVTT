@@ -1,21 +1,22 @@
 import { RoomConnection, roomRequest } from '../network/client.js';
 import { createRoomReconciler } from '../network/reconcile.js';
-import { assetReferences, clone } from '../network/protocol.js';
+import { clone } from '../network/protocol.js';
+import { createMaterialUploader } from '../network/uploads.js';
 import { getAsset } from '../storage.js';
 import { SESSION_KEY, OWNER_SESSION_KEY } from '../network/bootstrap.js';
 import { serverOrigin, invitationURL } from '../network/invitations.js';
 
 export function installMultiplayer({ state, session, room, notify, persist, flush, refresh, refreshCameraBlock, extensions }) {
   const $ = id => document.getElementById(id);
-  let current = null, setup, uploading = false;
+  let current = null, setup, uploader = null;
   let manualURL = '';
   try {
     const savedManualURL = localStorage.getItem('hollowtable-public-url-v2') || '';
     try { manualURL = savedManualURL ? serverOrigin(savedManualURL) : ''; } catch {}
     $('network-public-url').value = savedManualURL || localStorage.getItem('hollowtable-public-url-v1') || '';
   } catch {}
-  const uploaded = new Set();
-  const reconciler = createRoomReconciler({ state, refresh, persist, refreshCameraBlock, notify, extensions, initialLoad: !!room });
+  const reconciler = createRoomReconciler({ state, refresh, persist, refreshCameraBlock, notify, extensions, initialLoad: !!room,
+    onSceneReady: () => { current?.applyInitialCamera(); current?.publishCamera(); } });
   function block() { state.networkModal = !$('network-backdrop').hidden; refreshCameraBlock(); }
   function text(message) { $('network-status').textContent = message; }
   function localHosting() { return !room && (current ? current.base === setup?.url : $('network-mode').value !== 'remote'); }
@@ -85,34 +86,23 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     $('network-indicator').textContent = connection.message || 'Подключение…';
     $('save-status').textContent = connection.connected ? '● Сетевая партия' : '○ Нет связи с комнатой';
     $('network-members').replaceChildren(...(connection.members || []).map(m => { const e = document.createElement('div'); e.textContent = `${m.role === 'gm' ? '◆ ГМ' : '● Игрок'} · ${m.name}`; return e; }));
-    if (!uploading) text(connection.message || 'Подключение…');
+    if (!uploader?.running) text(connection.message || 'Подключение…');
     if (session.role === 'gm' && !room) uploadMaterials();
   }
   async function uploadMaterials() {
-    if (!current?.connected || uploading || current.session.role !== 'gm' || room) return;
-    uploading = true;
-    try {
-      const refs = [...assetReferences(current.canonical)];
-      for (let i = 0; i < refs.length; i++) {
-        const id = refs[i]; if (uploaded.has(id) || current.catalog.some(a => a.id === id)) continue;
-        if (!assetReferences(current.canonical).has(id)) continue;
-        text(`Передача материалов: ${i + 1} / ${refs.length}…`);
-        const asset = await getAsset(id); if (!asset) throw new Error('Файл отсутствует в библиотеке ГМа: ' + id);
-        const response = await fetch(`${current.base}/api/rooms/${current.id}/assets/${encodeURIComponent(id)}`, { method: 'POST', headers: { Authorization: `Bearer ${current.token}`, 'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify({ name: asset.name, kind: asset.kind })) }, body: asset.blob, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(120000) });
-        if (!response.ok) throw new Error((await response.json()).error || 'Ошибка передачи файла.');
-        uploaded.add(id);
-      }
-      text('Материалы текущей сцены переданы.');
-    } catch (e) { text(e.message); notify('Передача материалов: ' + e.message, true); }
-    finally { uploading = false; }
+    if (!room) await uploader?.request();
   }
   function attach(connection, credentials) {
-    current?.dispose(); current = connection; uploaded.clear();
+    uploader?.dispose(); current?.dispose(); current = connection;
+    uploader = createMaterialUploader({ getConnection: () => current, readAsset: getAsset, onStatus: text,
+      onError: error => notify('Передача материалов: ' + error.message, true) });
     Object.assign(session, connection.session);
     state.roomSession = true;
     if (credentials) { sessionStorage.setItem(SESSION_KEY, JSON.stringify(credentials)); if (connection.session.role === 'gm') localStorage.setItem(OWNER_SESSION_KEY, JSON.stringify(credentials)); }
     connection.listeners.add(display);
-    connection.attach({ state, apply: reconciler, onError: message => notify(message, true) });
+    connection.attach({ state, apply: reconciler, onError: message => notify(message, true),
+      readCamera: () => state.uiBusy || state.networkLoading ? null : state.view.camera.captureView(),
+      applyCamera: camera => !state.networkLoading && state.view.camera.restoreView(camera) });
     $('network-create-form').hidden = true; $('network-connected').hidden = false;
     $('network-close-room').hidden = connection.session.role !== 'gm';
     $('network-upload').hidden = connection.session.role !== 'gm';
@@ -218,7 +208,7 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
   };
   $('network-upload').onclick = uploadMaterials;
   $('network-leave').onclick = () => {
-    current?.dispose(); current = null; sessionStorage.removeItem(SESSION_KEY);
+    uploader?.dispose(); current?.dispose(); current = null; sessionStorage.removeItem(SESSION_KEY);
     if (room) { window.location.href = window.location.origin; return; }
     state.networkBlocked = false; state.roomSession = false; $('network-indicator').textContent = 'Локальная игра';
     $('network-create-form').hidden = false; $('network-connected').hidden = true; displayHosting(); block(); text('Ты вышел. Комната сохранена. Для подключения игроков PerspectiveVTT должен быть запущен у хоста.');
@@ -234,5 +224,5 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     catch (e) { text(e.message); }
   };
   if (room) attach(room);
-  return { capture: () => current?.capture(), get connection() { return current; }, dispose: () => current?.dispose() };
+  return { capture: () => current?.capture(), get connection() { return current; }, dispose: () => { uploader?.dispose(); current?.dispose(); } };
 }

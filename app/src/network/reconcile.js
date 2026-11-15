@@ -38,8 +38,7 @@ export function createRoomReconciler({ state, refresh, persist, extensions, refr
         }
         if (sceneId !== scene.id) {
           state.view.clearItems(); loading.clear();
-          for (const container of state.view.models.modelTemplates.values()) container.dispose();
-          state.view.models.modelTemplates.clear();
+          state.view.models.clearTemplates();
           extensions()?.changed('openScene');
         }
         if (configChanged || sceneId !== scene.id) {
@@ -52,7 +51,7 @@ export function createRoomReconciler({ state, refresh, persist, extensions, refr
         if (state.active.id !== scene.id) { dirty = true; continue; }
         sceneId = scene.id;
         const ids = new Set(scene.figures.map(f => f.id));
-        for (const id of [...state.view.entries.keys()]) if (!ids.has(id) && !state.draggingAsset) state.view.removeItem(id);
+        for (const id of [...state.view.entries.keys()]) if (!ids.has(id) && !state.draggingAsset) { loading.delete(id); state.view.removeItem(id); }
         for (const figure of scene.figures) {
           if (state.active.id !== scene.id) { dirty = true; break; }
           const entry = state.view.entries.get(figure.id);

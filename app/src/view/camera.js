@@ -3,6 +3,7 @@ import { snapFigureToGrid } from '../core/figureSnap.js';
 import { clamp, wrapDegrees, wrapRadians, movementAxes, movementRamp, moveOnPlane, moveSpectator } from '../cameraMath.js';
 import { babylon as B } from './engine.js';
 import { mapBounds } from '../core/mapTiles.js';
+import { normalizeViewpoint } from '../core/viewpoint.js';
 
 export class CameraController {
   constructor(host) {
@@ -48,6 +49,28 @@ export class CameraController {
       followName: this.host.models.entries.get(this.followTargetId)?.record.name || null,
       pointerLocked: this.pointerLocked, speed: this.observerSpeed,
       observerFlightMode: this.observerFlightMode, perspective: this.host.is2d ? '2d' : '3d' };
+  }
+
+  captureView() {
+    const camera = this.host.is2d ? this.flatCamera : this.freeCamera;
+    return normalizeViewpoint({ perspective: this.host.is2d ? '2d' : '3d', position: camera.position,
+      ...(this.host.is2d ? { span: this.flatSpan } : { rotation: camera.rotation }) });
+  }
+
+  restoreView(value) {
+    const view = normalizeViewpoint(value);
+    if (!view || (view.perspective === '2d') !== this.host.is2d) return false;
+    this.setCameraMode('free');
+    this.clearMovement(true); this.releaseLook();
+    const camera = this.host.is2d ? this.flatCamera : this.freeCamera;
+    camera.position.set(view.position.x, view.position.y, view.position.z);
+    if (this.host.is2d) { this.flatSpan = view.span; this.updateFlatBounds(); }
+    else {
+      camera.rotation.set(view.rotation.x, view.rotation.y, view.rotation.z);
+      this.freeYaw = view.rotation.y; this.freePitch = view.rotation.x;
+    }
+    this.host.callbacks.onCameraState?.(this.cameraInfo());
+    return true;
   }
 
   applyPerspective() {
