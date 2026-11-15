@@ -4,7 +4,7 @@
 
 ## Запуск
 
-1. Скачайте установщик `.exe` в [Releases](https://github.com/alkamensky/PerspectiveVTT/releases).
+1. [Скачайте установщик PerspectiveVTT для Windows (.exe)](https://github.com/alkamensky/PerspectiveVTT/releases/download/v0.1.0-alpha/PerspectiveVTT-Setup-0.1.0-alpha.exe).
 2. Установите PerspectiveVTT и запустите его через ярлык или `PerspectiveVTT.exe`.
 3. Откройте кампанию и отправьте игрокам ссылку на подключение.
 
@@ -15,3 +15,5 @@
 Проект распространяется по [лицензии MIT](LICENSE). Сторонние зависимости сохраняют собственные лицензии. Личные кампании, модели, токены, карты и другие материалы пользователей в этот репозиторий не входят.
 
 [Возможности и управление](app/README.md) · [Настольное приложение](app/DESKTOP.md) · [Подключение игроков](app/DIRECT-HOSTING.md) · [Разработка](CONTRIBUTING.md)
+
+На вкладке **Code** находятся исходники для разработки. Готовое приложение скачивается в **Releases → Assets**: выберите установщик `.exe`. Архивы **Source code** содержат исходники, а не готовую игру.

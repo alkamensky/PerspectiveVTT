@@ -1,10 +1,10 @@
 async function request(path, options) {
   let response;
   try { response = await fetch('/api/library/' + path, options); }
-  catch { throw new Error(window.perspectiveDesktop ? 'Нет соединения с сервером игры. Перезапусти PerspectiveVTT.' : 'Нет соединения с сервером игры. Перезапусти start-windows.bat.'); }
+  catch { throw new Error(window.perspectiveDesktop ? 'Нет соединения с сервером игры. Перезапусти PerspectiveVTT.' : 'Нет соединения с сервером игры. Перезапусти PerspectiveVTT.'); }
   if (!response.ok) {
     const failure = await response.json().catch(() => ({}));
-    throw new Error(failure.error || (window.perspectiveDesktop ? 'Нет доступа к библиотеке. Перезапусти PerspectiveVTT и проверь её папку через меню «Файл».' : 'Нет доступа к стандартной папке assets. Перезапусти сервер через start-windows.bat (Node.js).'));
+    throw new Error(failure.error || (window.perspectiveDesktop ? 'Нет доступа к библиотеке. Перезапусти PerspectiveVTT и проверь её папку через меню «Файл».' : 'Нет доступа к библиотеке. Перезапусти PerspectiveVTT на компьютере ведущего.'));
   }
   return response;
 }

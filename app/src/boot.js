@@ -25,7 +25,7 @@ function fail(message, details = '') {
   const help = document.createElement('p');
   help.textContent = window.perspectiveDesktop
     ? 'Перезапусти PerspectiveVTT. Если ошибка повторяется, открой «Помощь → Папка журналов». Библиотека и сцены хранятся отдельно от установки приложения.'
-    : 'Рекомендуемая настройка: установите Node.js, распакуйте новую версию в отдельную папку и запустите start-windows.bat. Скрипт один раз скачает библиотеки, после чего они будут доступны локально без CDN.';
+    : 'Для запуска ведущего откройте PerspectiveVTT.exe. Игроки подключаются по приглашению из приложения.';
   const diag = document.createElement('pre'); diag.style.whiteSpace = 'pre-wrap'; diag.style.fontSize = '12px';
   diag.textContent = details || 'Дополнительных сведений нет.';
   const retry = document.createElement('button'); retry.textContent = 'Повторить запуск';
