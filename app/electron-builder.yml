@@ -3,7 +3,7 @@ productName: PerspectiveVTT
 asar: false
 npmRebuild: false
 directories:
-  output: release/0.1.0-alpha
+  output: release/0.11.0
 files:
   - desktop/**
   - server/**

@@ -13,19 +13,35 @@ export class ModelView {
     this.host = host;
     this.entries = new Map();
     this.modelTemplates = new Map();
+    this.containerLoads = new Map();
+    this.templateGeneration = 0;
     this.bases = new BaseView(host);
   }
 
   async getContainer(assetId) {
     if (this.modelTemplates.has(assetId)) return this.modelTemplates.get(assetId);
-    const record = await getAsset(assetId);
-    if (!record) throw new Error('Не найден файл модели в IndexedDB.');
-    const file = new File([record.blob], record.name || 'model.glb', { type: 'model/gltf-binary' });
-    // Babylon's sceneFilename argument accepts the browser File object.
-    const container = await B.SceneLoader.LoadAssetContainerAsync('file:', file, this.host.scene, undefined, '.glb');
-    container.removeAllFromScene();
-    this.modelTemplates.set(assetId, container);
-    return container;
+    if (this.containerLoads.has(assetId)) return this.containerLoads.get(assetId);
+    const generation = this.templateGeneration;
+    const loading = (async () => {
+      const record = await getAsset(assetId);
+      if (!record) throw new Error('Не найден файл модели в IndexedDB.');
+      const file = new File([record.blob], record.name || 'model.glb', { type: 'model/gltf-binary' });
+      const container = await B.SceneLoader.LoadAssetContainerAsync('file:', file, this.host.scene, undefined, '.glb');
+      container.removeAllFromScene();
+      if (generation !== this.templateGeneration) { container.dispose(); throw new DOMException('Сцена уже сменилась.', 'AbortError'); }
+      this.modelTemplates.set(assetId, container);
+      return container;
+    })();
+    this.containerLoads.set(assetId, loading);
+    try { return await loading; }
+    finally { if (this.containerLoads.get(assetId) === loading) this.containerLoads.delete(assetId); }
+  }
+
+  clearTemplates() {
+    this.templateGeneration++;
+    this.containerLoads.clear();
+    for (const container of this.modelTemplates.values()) container.dispose();
+    this.modelTemplates.clear();
   }
 
   modelBounds(roots) {
@@ -229,8 +245,7 @@ export class ModelView {
 
   dispose() {
     this.clearItems();
-    for (const container of this.modelTemplates.values()) container.dispose();
-    this.modelTemplates.clear();
+    this.clearTemplates();
     this.bases.dispose();
   }
 }

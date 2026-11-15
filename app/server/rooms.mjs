@@ -8,6 +8,7 @@ import { Transform } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { validateProject, visibleProject, updateProject } from './roomPolicy.mjs';
 import { assetReferences, diffProject } from '../src/network/protocol.js';
+import { normalizeViewpoint, sceneViewKey } from '../src/core/viewpoint.js';
 
 const random = () => randomBytes(24).toString('hex');
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -59,6 +60,9 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
       const next = visibleProject(room.project, peer.member.role);
       send(peer, { type: 'patch', revision: room.revision, operations: diffProject(peer.previous, next), assets: metadata(room, next), members: presence(room) }); peer.previous = next;
     }
+  }
+  function requestCamera(room) {
+    for (const peer of room.peers) if (peer.member?.role === 'gm') send(peer, { type: 'camera-request', sceneId: room.project.activeId });
   }
   const server = createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -180,20 +184,30 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
           // One connection per identity, so reload/reconnect cannot create conflicting writers.
           for (const old of room.peers) if (old.member.id === peer.member.id) old.ws.close(4002, 'Reconnected elsewhere');
           room.peers.add(peer); clearTimeout(timeout); peer.previous = visibleProject(room.project, peer.member.role);
-          send(peer, { type: 'snapshot', ...snapshot(room, peer.member) }); broadcast(room); return;
+          send(peer, { type: 'snapshot', ...snapshot(room, peer.member) }); broadcast(room); requestCamera(room); return;
         }
         const room = peer.room;
-        if (data.type !== 'operations' || !validId(data.id)) throw error('Неизвестное сообщение.');
         if (!room.peers.has(peer)) throw error('Соединение закрыто.');
+        if (data.type === 'camera') {
+          if (peer.member.role !== 'gm') throw error('Ракурс передаёт только ГМ.', 403);
+          if (data.sceneId !== room.project.activeId) return;
+          const camera = normalizeViewpoint(data.camera);
+          if (!camera || `${data.sceneId}:${camera.perspective}` !== sceneViewKey(room.project)) throw error('Некорректный ракурс камеры.');
+          for (const player of room.peers) if (player.member?.role === 'player') send(player, { type: 'camera', sceneId: data.sceneId, camera });
+          return;
+        }
+        if (data.type !== 'operations' || !validId(data.id)) throw error('Неизвестное сообщение.');
         await serialize(room, async () => {
           if (!rooms.has(room.id)) throw error('Комната закрыта.');
           if (peer.member.receipts.includes(data.id)) { send(peer, { type: 'ack', id: data.id, revision: room.revision }); return; }
           const next = updateProject(room.project, data.operations, peer.member.role);
           const receipts = [...peer.member.receipts, data.id].slice(-128);
           await persist({ ...room, project: next, revision: room.revision + 1, members: room.members.map(m => m === peer.member ? { ...m, receipts } : m) });
+          const cameraChanged = sceneViewKey(room.project) !== sceneViewKey(next);
           room.project = next; room.revision++; peer.member.receipts = receipts;
           // Ack precedes the canonical delta on this ordered WebSocket.
           send(peer, { type: 'ack', id: data.id, revision: room.revision }); broadcast(room);
+          if (cameraChanged) requestCamera(room);
         });
       } catch (e) { send(peer, { type: 'error', id: data?.id, message: e.message }); if (!peer.member) ws.close(4001, 'Authentication failed'); }
     });

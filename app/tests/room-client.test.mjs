@@ -34,3 +34,31 @@ test('an incoming remote edit preserves a player move waiting for acknowledgemen
   assert.equal(sent.length, 1); assert.equal(sent[0].operations.length, 1); assert.equal('name' in sent[0].operations[0].patch, false);
   assert.ok(diffProject(initial, remote).length);
 });
+
+test('initial room camera waits for the board and applies once per scene', async t => {
+  const previous = globalThis.WebSocket;
+  globalThis.WebSocket = class { send() {} close() {} };
+  t.after(() => { globalThis.WebSocket = previous; });
+  const initial = project();
+  const connection = new RoomConnection({ base: 'http://localhost:5180', id: 'room', token: 'test' }, {
+    project: initial, revision: 0, assets: [], members: [], session: { role: 'player', playerId: 'p1' },
+  });
+  t.after(() => connection.dispose());
+  let ready = false; const applied = [];
+  const state = { project: structuredClone(initial) };
+  connection.attach({ state, apply: p => { state.project = p; }, applyCamera: camera => { if (!ready) return false; applied.push(camera); return true; } });
+  connection.connect();
+  const receive = packet => connection.ws.onmessage({ data: JSON.stringify(packet) });
+  const camera = { perspective: '3d', position: { x: 8, y: 10, z: -12 }, rotation: { x: .5, y: 2.8, z: 0 } };
+  receive({ type: 'camera', sceneId: initial.activeId, camera });
+  assert.equal(applied.length, 0);
+  ready = true; connection.applyInitialCamera();
+  assert.deepEqual(applied, [camera]);
+  receive({ type: 'camera', sceneId: initial.activeId, camera: { ...camera, position: { x: 50, y: 10, z: 0 } } });
+  assert.equal(applied.length, 1, 'Subsequent GM movement must not replace a player viewpoint');
+  const next = makeScene('Next');
+  const nextProject = { version: 1, activeId: next.id, scenes: [next] };
+  receive({ type: 'patch', revision: 1, operations: diffProject(initial, nextProject), assets: [], members: [] });
+  receive({ type: 'camera', sceneId: next.id, camera });
+  assert.equal(applied.length, 2);
+});

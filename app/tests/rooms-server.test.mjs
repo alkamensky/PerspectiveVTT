@@ -108,3 +108,24 @@ test('asset uploads stream to managed storage, are authenticated and filtered by
   assert.equal((await f.call(`/api/rooms/${owner.id}`, owner.token, null, 'DELETE')).status, 200);
   assert.equal((await f.call(`/api/rooms/${owner.id}/session`, player.token)).status, 404);
 });
+
+test('players request the current GM camera on entry and scene changes; only the GM can publish it', async t => {
+  const f = await start(t), p = project();
+  const owner = (await f.call('/api/rooms', f.service.adminKey, { project: p })).data;
+  const a = await socket(f.base, owner.id, owner.token); await a.next(m => m.type === 'snapshot');
+  const player = (await f.call(`/api/rooms/${owner.id}/join`, null, { inviteToken: owner.inviteToken })).data;
+  const b = await socket(f.base, owner.id, player.token); await b.next(m => m.type === 'snapshot');
+  t.after(() => { a.ws.terminate(); b.ws.terminate(); });
+  assert.equal((await a.next(m => m.type === 'camera-request')).sceneId, p.activeId);
+  const camera = { perspective: '3d', position: { x: 8, y: 10, z: -12 }, rotation: { x: .5, y: 2.8, z: 0 } };
+  a.ws.send(JSON.stringify({ type: 'camera', sceneId: p.activeId, camera }));
+  assert.deepEqual((await b.next(m => m.type === 'camera')).camera, camera);
+  b.ws.send(JSON.stringify({ type: 'camera', sceneId: p.activeId, camera }));
+  assert.match((await b.next(m => m.type === 'error')).message, /ГМ/);
+  a.ws.send(JSON.stringify({ type: 'camera', sceneId: p.activeId, camera: { ...camera, position: { x: 'bad', y: 1, z: 2 } } }));
+  assert.ok((await a.next(m => m.type === 'error')).message);
+  const next = makeScene('New scene');
+  a.ws.send(JSON.stringify({ type: 'operations', id: 'scene-camera', operations: [{ scope: 'scene.add', value: next }, { scope: 'project', patch: { activeId: next.id } }] }));
+  await a.next(m => m.type === 'ack' && m.id === 'scene-camera');
+  assert.equal((await a.next(m => m.type === 'camera-request' && m.sceneId === next.id)).sceneId, next.id);
+});

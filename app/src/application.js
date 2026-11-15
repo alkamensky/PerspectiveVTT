@@ -29,6 +29,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
   const state = Object.assign(createProjectState(await loadProject()), {
     view: null, activeCategory: 'characters', shelfOpen: false,
     libraryCategory: 'scenes', toolMode: 'select', uiBusy: false, role: session.role,
+    roomSession: !!room, networkBlocked: !!room && !room.connected,
   });
   // Future network host must supply authenticated identity and enforce this policy server-side.
   if (!['gm', 'player'].includes(session.role) || typeof session.playerId !== 'string' || !session.playerId) throw new Error('Некорректная сессия.');
@@ -188,8 +189,11 @@ export async function startApplication({ initializeStorage = initializeFolderSto
   if (identity.role === 'player') { $('active-scene-button').disabled = true; $('duplicate-item').disabled = true; }
   baseEditor.install();
   installAssetDrag({ state, commands, persist: feedback.persist, notify: feedback.notify, activateAsset: assetController.activateAsset, showLibrary: libraryUI.showLibrary, refreshCameraBlock: panels.refreshCameraBlock, setTool: tools.setTool });
-  await sceneController.openScene(state.project.activeId);
-  if (!state.active) await sceneController.openScene(state.project.scenes[0].id);
+  if (room) commands.openScene(state.project.activeId);
+  else {
+    await sceneController.openScene(state.project.activeId);
+    if (!state.active) await sceneController.openScene(state.project.scenes[0].id);
+  }
   extensions = installExtensions({
     state, commands, session: identity, persist: feedback.persist, notify: feedback.notify,
     openScene: sceneController.openScene, refreshCameraBlock: panels.refreshCameraBlock,
