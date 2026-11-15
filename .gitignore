@@ -1,0 +1,44 @@
+# Dependencies, generated builds, backups and test output
+**/node_modules/
+**/release/
+**/backups/
+**/artifacts/
+**/test-results/
+**/playwright-report/
+*.log
+*.lnk
+.DS_Store
+Thumbs.db
+# Local campaign data and unrelated reference workspace
+/assets/
+/rooms/
+/обучение/
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+.idea/
+.vscode/
+.obsidian/workspace*.json
+
+# Local assistant instructions, context, notes and prior Git history
+/.local/
+/AGENTS.md
+/КОНТЕКСТ.md
+/notes/
+# User data at any depth
+**/assets/
+**/rooms/
+**/campaigns/
+# Never import personal 3D files; only known shipped test/demo fixtures
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.blend
+*.blend1
+*.stl
+*.usdz
+!/app/examples/demo-animated-robot.glb
+!/app/tests/fixtures/morph-test.fbx
