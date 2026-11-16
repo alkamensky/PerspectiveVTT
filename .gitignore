@@ -24,7 +24,6 @@ Thumbs.db
 
 # Local assistant instructions, context, notes and prior Git history
 /.local/
-/AGENTS.md
 /КОНТЕКСТ.md
 /notes/
 # User data at any depth
