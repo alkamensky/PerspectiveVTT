@@ -40,6 +40,7 @@ export class VTTView {
       const now = performance.now();
       const dt = clamp((now - this.lastFrame) / 1000, 0, 0.055);
       this.lastFrame = now;
+      if (this.config.perspective === 'package') return;
       this.tickCamera(dt);
       this.models.tickMotion(dt);
       this.scene.render();
@@ -81,7 +82,7 @@ export class VTTView {
   returnToTable(...args) { return this.camera.returnToTable(...args); }
   requestMouseLock(...args) { return this.camera.requestMouseLock(...args); }
   setInputBlocked(...args) { return this.camera.setInputBlocked(...args); }
-  handleKey(...args) { return this.camera.handleKey(...args); }
+  handleKey(...args) { return this.config.perspective !== 'package' && this.camera.handleKey(...args); }
   clearMovement(...args) { return this.camera.clearMovement(...args); }
   tickCamera(...args) { return this.camera.tickCamera(...args); }
   fitCamera(...args) { return this.camera.fitCamera(...args); }

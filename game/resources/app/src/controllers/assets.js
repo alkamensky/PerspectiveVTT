@@ -35,6 +35,7 @@ export function createAssetController({
   async function activateAsset(asset, position = null) {
     if (state.uiBusy) { notify('Подожди окончания загрузки.', true); return; }
     if (asset.kind === 'scene') { await openScene(asset.id); return; }
+    if (state.active?.config.perspective === 'package') { notify('Добавляй материалы игровой сцены в её проект Vite.', true); return; }
     if (asset.kind === 'image') { if (state.view.is2d) await addFigure('map-tile', asset.name, asset.id, position, 'maps'); else await changeTexture(asset.id); return; }
     if (asset.kind === 'map') { if (state.view.is2d) { notify('Объёмная карта доступна в 3D-сцене. Для 2D выбери изображение карты.', true); return; } await changeMap(asset.id); return; }
     if (asset.kind === 'stock' || asset.kind === 'robot') { await addFigure(asset.kind, asset.name, null, position, asset.origin, asset.base, asset.modelSize); return; }

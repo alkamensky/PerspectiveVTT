@@ -41,6 +41,8 @@ test('application wiring connects selection, camera, library and scene switching
     assert.equal(el('asset-add-backdrop').hidden, false);
     assert.equal(state.project.scenes.length, 1);
     assert.match(el('asset-add-settings').innerHTML, /new-scene-form/);
+    assert.match(el('asset-add-settings').innerHTML, /value="package"/);
+    assert.match(el('asset-add-settings').innerHTML, /scene-kit\.zip/);
     await el('asset-add-back').fire('click');
     await settleUI();
     const firstScene = state.active;

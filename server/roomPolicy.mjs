@@ -38,7 +38,14 @@ export function validateProject(input) {
     if (!id(scene.id) || sceneIds.has(scene.id) || typeof scene.name !== 'string' || scene.name.length > 200 || !Array.isArray(scene.figures) || scene.figures.length > 1000) throw new Error('Некорректная сцена.');
     sceneIds.add(scene.id);
     const c = scene.config;
-    if (c?.perspective !== undefined && !['2d', '3d', 'game'].includes(c.perspective)) throw new Error('Неизвестный вид сцены.');
+    if (c?.perspective !== undefined && !['2d', '3d', 'game', 'package'].includes(c.perspective)) throw new Error('Неизвестный вид сцены.');
+    if (c?.perspective === 'package') {
+      if (!id(c.packageId) || !['2d', '3d'].includes(c.dimension) || scene.figures.length || c.imageId || c.mapId) throw new Error('Некорректный пакет сцены.');
+      if (scene.gameState !== undefined) {
+        if (!scene.gameState || typeof scene.gameState !== 'object' || Array.isArray(scene.gameState)) throw new Error('Ожидался объект состояния сцены.');
+        safeJSON(scene.gameState, 65536);
+      }
+    }
     if (c?.cinematic !== undefined && typeof c.cinematic !== 'boolean') throw new Error('Некорректный режим камеры.');
     if (!c || !['square', 'hex'].includes(c.grid) || !Number.isInteger(c.cols) || !Number.isInteger(c.rows) || !finite(c.cols, 2, 200) || !finite(c.rows, 2, 200)) throw new Error('Некорректная сетка.');
     for (const key of ['cellSize', 'mapWidth', 'mapHeight', 'gridOffsetX', 'gridOffsetZ']) if (c[key] !== undefined
@@ -71,6 +78,7 @@ export function visibleProject(project, role) {
     id: f.id, name: f.name, kind: f.kind, category: f.category, position: clone(f.position), rotation: f.rotation, scale: f.scale, elevation: f.elevation, visible: true,
     assetId: f.assetId, base: clone(f.base || null), modelSize: clone(f.modelSize || null), ...(f.locked !== undefined ? {locked:f.locked} : {}), ...(f.label !== undefined ? {label:f.label} : {}), ...(f.mapSize ? { mapSize: clone(f.mapSize) } : {}), ...(f.characterId ? { characterId: f.characterId } : {}), ...(f.appearance ? { appearance: clone(f.appearance) } : {}), owners: clone(f.owners || []), extensionData: publicData(f.extensionData, ids),
   })) };
+  if (source.config.perspective === 'package') scene.gameState = clone(source.gameState ?? {});
   return { version: 1, activeId: scene.id, scenes: [scene], extensions: clone(extensions), extensionData: publicData(project.extensionData, ids) };
 }
 // A transient pose never mutates the project. Build a fresh, small packet so

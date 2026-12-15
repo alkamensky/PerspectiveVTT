@@ -15,6 +15,9 @@
   <main class="table-app" id="app">
     <div class="viewport" id="viewport">
       <canvas id="render-canvas" tabindex="0" aria-label="Игровое 3D поле"></canvas>
+      <section id="package-stage" hidden aria-label="Игровая сцена">
+        <div id="package-wait"><p id="package-status" role="status"></p><button class="secondary" id="package-retry" hidden>Повторить запуск</button></div>
+      </section>
       <div class="table-vignette" aria-hidden="true"></div>
       <div id="object-labels" class="object-labels" aria-live="off"></div>
       <div id="selection-controls" class="selection-controls" aria-label="Управление выбранным объектом" hidden>
@@ -46,6 +49,7 @@
           <button id="active-scene-button" class="round-control scene-selector" type="button" title="Сцены" aria-label="Выбрать сцену" aria-expanded="false" aria-controls="scene-dropdown" aria-haspopup="menu"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#scene"></use></svg><span id="active-title" class="visually-hidden">Загрузка...</span></button>
           <div id="scene-dropdown" class="scene-dropdown" role="menu" aria-label="Сцены" hidden><div id="scene-dropdown-list" role="group"></div><button id="scene-library" class="scene-library" type="button" role="menuitem">Библиотека сцен</button></div>
         </div>
+        <button id="package-library" hidden class="secondary" data-gm-only>К сценам</button>
       </div>
       <div class="header-right"><span id="save-status" class="save-status">○ Загрузка...</span><button id="open-network" class="round-control" title="Сетевая партия" aria-label="Сетевая партия"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#users"></use></svg></button><button id="camera-reset" class="round-control" title="Показать всю сцену" aria-label="Показать всю сцену"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#frame"></use></svg></button><button id="help-button" class="round-control" title="Помощь" aria-label="Помощь"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#help"></use></svg></button></div>
     </header>
@@ -246,7 +250,7 @@
     <div id="asset-add-backdrop" class="modal-backdrop" hidden>
       <section class="asset-add-modal" role="dialog" aria-modal="true" aria-labelledby="asset-add-title">
         <header class="asset-add-header"><button id="asset-add-back" class="library-text-button">← Библиотека</button><span class="asset-add-tab">НОВЫЙ МАТЕРИАЛ</span><h2 id="asset-add-title">Добавить</h2><button id="asset-add-close" class="modal-x" aria-label="Закрыть добавление">×</button></header>
-        <div class="asset-add-layout"><div id="asset-upload-area" class="asset-upload-area"><section id="model-import-preview" class="model-import-preview" hidden><canvas id="import-preview-canvas" aria-label="Масштаб модели относительно клеток"></canvas><strong id="import-preview-dimensions" role="status"></strong><small>Оранжевая рамка — 1 × 1 клетка · мышь — вращение · колесо — приближение</small></section><button id="asset-drop-zone" class="asset-drop-zone"><span class="upload-symbol">⇧</span><strong id="asset-drop-title">Добавить файлы</strong><span><b>Нажми для выбора</b> или перетащи сюда</span><small>PNG · JPG · WebP · GLB · FBX</small></button><div id="asset-pending" class="asset-pending" aria-live="polite"></div><p id="asset-upload-hint" class="asset-upload-hint"></p></div><aside id="asset-add-settings" class="asset-add-settings"></aside></div>
+        <div class="asset-add-layout"><div id="asset-upload-area" class="asset-upload-area"><section id="model-import-preview" class="model-import-preview" hidden><canvas id="import-preview-canvas" aria-label="Масштаб модели относительно клеток"></canvas><strong id="import-preview-dimensions" role="status"></strong><small>Оранжевая рамка — 1 × 1 клетка · мышь — вращение · колесо — приближение</small></section><button id="asset-drop-zone" class="asset-drop-zone"><span class="upload-symbol">⇧</span><strong id="asset-drop-title">Добавить файлы</strong><span><b>Нажми для выбора</b> или перетащи сюда</span><small id="asset-file-formats">PNG · JPG · WebP · GLB · FBX</small></button><div id="asset-pending" class="asset-pending" aria-live="polite"></div><p id="asset-upload-hint" class="asset-upload-hint"></p></div><aside id="asset-add-settings" class="asset-add-settings"></aside></div>
       </section>
     </div>
 

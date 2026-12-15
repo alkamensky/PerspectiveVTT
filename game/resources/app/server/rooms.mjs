@@ -8,7 +8,7 @@ import { Transform } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { createGzip } from 'node:zlib';
 import { validateProject, visibleProject, visibleMotion, updateProject } from './roomPolicy.mjs';
-import { assetReferences, diffProject, isPose } from '../src/network/protocol.js';
+import { assetReferences, diffProject, isPose, safeJSON } from '../src/network/protocol.js';
 import { isAvatar } from '../src/core/project.js';
 
 const random = () => randomBytes(24).toString('hex');
@@ -157,7 +157,7 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
           if (room.uploads >= 2) throw error('Слишком много одновременных загрузок.', 429);
           if (!assetReferences(room.project).has(assetId)) throw error('Материал не относится к текущей сцене.');
           const meta = JSON.parse(decodeURIComponent(req.headers['x-hollowtable-asset'] || ''));
-          if (typeof meta.name !== 'string' || meta.name.length > 255 || !['figure', 'prop', 'image', 'map', 'texture'].includes(meta.kind)) throw error('Некорректные метаданные.');
+          if (typeof meta.name !== 'string' || meta.name.length > 255 || !['figure', 'prop', 'image', 'map', 'texture', 'scene'].includes(meta.kind)) throw error('Некорректные метаданные.');
           if (Number(req.headers['content-length']) > maxAsset) throw error('Файл больше 256 МиБ.', 413);
           const used = Object.values(room.assets).reduce((total, a) => total + a.size, 0);
           if (used + maxAsset * room.uploads >= maxRoomBytes) throw error('Лимит комнаты — 5 ГиБ.', 413);
@@ -221,6 +221,14 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
         }
         const room = peer.room;
         if (!room.peers.has(peer) || ws.readyState !== 1) throw error('Соединение закрыто.');
+        if (data.type === 'sceneEvent') {
+          const scene = room.project.scenes.find(s => s.id === room.project.activeId);
+          if (bytes.length > 4608 || scene.config.perspective !== 'package' || data.sceneId !== scene.id || data.packageId !== scene.config.packageId) return;
+          const { id, role, name } = peer.member;
+          const message = { type: 'sceneEvent', sceneId: scene.id, packageId: scene.config.packageId, from: { id, name, role }, data: safeJSON(data.data, 4096) };
+          for (const other of room.peers) if (other.ws.bufferedAmount < 65536) send(other, message);
+          return;
+        }
         if (data.type === 'avatar') {
           const scene = room.project.scenes.find(s => s.id === room.project.activeId);
           if (data.id !== null && (data.sceneId !== scene.id || scene.config.perspective !== 'game' ||

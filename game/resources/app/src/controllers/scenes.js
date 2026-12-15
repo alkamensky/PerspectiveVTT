@@ -35,6 +35,7 @@ export function createSceneController({
   }
 
   function renderSceneLabels() {
+    state.packages?.sync();
     $('active-title').textContent = state.active?.name || 'Нет сцены';
     $('active-scene-button').title = 'Сцены: ' + $('active-title').textContent;
     $('active-scene-button').setAttribute('aria-label', 'Выбрать сцену. Текущая: ' + $('active-title').textContent);

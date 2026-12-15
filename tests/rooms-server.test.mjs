@@ -144,6 +144,28 @@ test('motion reaches peers during a blocked save, rejects private or invalid pos
   } finally { gate.resolve(); a.ws.terminate(); b.ws.terminate(); }
 });
 
+test('scene events are scoped to the current ZIP and the server supplies the sender', async t => {
+  const f = await start(t);
+  const scene = makeScene('Берег', { perspective: 'package', packageId: 'sea', dimension: '3d' });
+  const p = { version: 1, activeId: scene.id, scenes: [scene] };
+  const owner = (await f.call('/api/rooms', f.service.adminKey, { project: p })).data;
+  const guest = (await f.call('/api/rooms/' + owner.id + '/join', null, { inviteToken: owner.inviteToken, name: 'Гость' })).data;
+  const a = await socket(f.base, owner.id, owner.token), b = await socket(f.base, owner.id, guest.token);
+  t.after(() => { a.ws.terminate(); b.ws.terminate(); });
+  await a.next(m => m.type === 'snapshot'); await b.next(m => m.type === 'snapshot');
+  const event = { type: 'sceneEvent', packageId: 'sea', sceneId: scene.id, data: { x: 42 }, from: { role: 'gm' } };
+  for (const patch of [{ sceneId: 'other' }, { packageId: 'old' }, { data: 'a'.repeat(5000) }, {}]) {
+    b.ws.send(JSON.stringify({ ...event, ...patch }));
+  }
+  for (const client of [a, b]) {
+    const result = await client.next(m => m.type === 'sceneEvent');
+    assert.deepEqual(result.from, { id: guest.session.playerId, name: 'Гость', role: 'player' });
+    assert.deepEqual(result.data, event.data);
+    assert.equal(result.sceneId, scene.id);
+    assert.equal(result.packageId, 'sea');
+  }
+});
+
 test('game avatars are reserved per connection, released on exit and move between cells', async t => {
   const f = await start(t), p = project(), scene = p.scenes[0], id = scene.figures[0].id;
   Object.assign(scene.config, { perspective: 'game', cinematic: false, snap: false, showGrid: false });

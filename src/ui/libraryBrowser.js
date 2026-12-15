@@ -37,7 +37,8 @@ export function createLibraryBrowser({ state, activateAsset, libraryAction, show
       bindAssetDrag(art, descriptor);
       art.title = `${name} — перетащи на стол или открой двойным нажатием`;
       const format = item.isCharacter ? [item.tokenAssetId ? '2D' : '', item.modelAssetId ? '3D' : ''].filter(Boolean).join(' · ') :
-        scene && item.config.perspective === 'game' ? 'Игровая сцена' :
+        scene && item.config.perspective === 'package' ? 'Игровая ' + item.config.dimension.toUpperCase() :
+        scene && item.config.perspective === 'game' ? 'От первого лица' :
         scene ? `${item.config.perspective === '2d' ? '2D' : '3D'} · ${gridLabel(item.config.grid)}` : image || item.mediaType === 'image' ? '2D' : item.sourceFormat || 'GLB';
       art.innerHTML = `<span class="asset-format">${html(format)}</span><span class="library-card-symbol">${scene ? '▧' : image ? '▰' : '◈'}</span>`;
       art.onclick = () => { for (const child of grid.children) child.classList.remove('is-selected'); card.classList.add('is-selected'); };
@@ -48,6 +49,11 @@ export function createLibraryBrowser({ state, activateAsset, libraryAction, show
       const detail = document.createElement('small');
       detail.textContent = item.isCharacter ? '' : scene ? `${item.config.cols} × ${item.config.rows}${item.id === state.active?.id ? ' · Открыта' : ''}` : item.sourceName || item.name;
       const use = document.createElement('button'); use.className = 'library-use';
+      if (scene?.config.perspective === 'package') {
+        detail.textContent = 'Scene SDK 1' + (item.id === state.active?.id ? ' · Открыта' : '');
+        art.classList.add('package-art', 'package-' + item.config.dimension);
+        art.querySelector('.library-card-symbol').textContent = item.config.dimension.toUpperCase();
+      }
       use.textContent = scene ? 'Открыть' : 'На стол';
       use.onclick = useAsset;
       footer.append(title, detail, use);

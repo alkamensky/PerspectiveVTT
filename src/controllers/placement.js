@@ -51,6 +51,7 @@ export function createPlacement({ state, commands, persist, notify, activateAsse
   }
 
   function start(asset) {
+    if (state.active?.config.perspective === 'package') return false;
     cancel();
     if (state.uiBusy || !state.active) return false;
     const kind = state.view.is2d && asset.kind === 'image' ? 'map-tile' : asset.kind;

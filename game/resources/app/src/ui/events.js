@@ -34,6 +34,7 @@ export function installUIEvents({
   function events() {
     document.querySelectorAll('[data-category]').forEach(b => b.onclick = () => { const cat = b.dataset.category; state.shelfOpen = state.activeCategory === cat ? !state.shelfOpen : true; state.activeCategory = cat; renderShelf(); });
     $('dock-library').onclick = () => showLibrary(true);
+    $('package-library').onclick = () => showLibrary(true, 'scenes');
     $('close-library').onclick = () => showLibrary(false);
     $('library-search').addEventListener('input', () => renderLibrary());
     $('library-sort').onchange = () => renderLibrary();
@@ -88,6 +89,7 @@ export function installUIEvents({
     viewport.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('drop-target').hidden = false; } });
     viewport.addEventListener('drop', async e => {
       e.preventDefault(); $('drop-target').hidden = true;
+      if (state.active?.config.perspective === 'package') return;
       const encoded = e.dataTransfer.getData('application/x-hollowtable-asset');
       if (encoded) return; // Internal drags are previewed and committed by assetDrag.js.
       const files = [...(e.dataTransfer.files || [])];

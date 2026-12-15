@@ -188,6 +188,22 @@ form[data-perspective="game"] .table-settings,
 #app[data-perspective="game"] :is(#toggle-snap,#toggle-grid){display:none!important}
 .game-settings{padding:10px 12px;background:#233749;border-left:3px solid var(--hud-amber);border-radius:6px}
 .game-settings p{font-size:12px;line-height:1.55;color:#bed0de;margin:6px 0 0}
+form[data-perspective]:not([data-perspective="package"]) .package-settings,
+form[data-perspective="package"] :is(.table-settings,.field-grid),
+#app[data-perspective="package"] :is(.table-vignette,.tool-rail,.category-dock,#asset-shelf,#toggle-snap,#toggle-grid,#camera-reset,#object-labels,#selection-controls,#ruler-overlay,#selected-pill){display:none!important}
+.package-settings{background:#242d3e;border:1px solid #405470;border-radius:12px;padding:15px;display:grid;gap:10px;overflow-wrap:anywhere}
+.package-settings strong{color:#92e1d3;font-size:14px}
+.asset-add-settings .package-settings p{color:#c3ccdd;font-size:12px}
+.asset-add-settings .package-settings .package-error{color:#ffb19b}
+.package-kit{color:#cfadff;font-size:12px;text-underline-offset:4px;line-height:1.6}
+.library-card-art.category-scenes.package-art{background:linear-gradient(125deg,#164049,#27304a);color:#89e1ce}
+.library-card-art.category-scenes.package-3d{background:linear-gradient(125deg,#473260,#272a45);color:#d7adff}
+.package-art .library-card-symbol{font-size:38px;font-weight:800;letter-spacing:-.04em}
+#package-stage{position:absolute;inset:0;background:#101b2c;display:grid;place-items:center;z-index:2}
+#package-stage iframe{border:0;position:absolute;inset:0;width:100%;height:100%}
+#package-wait{max-width:450px;text-align:center;padding:24px;overflow-wrap:anywhere}
+#package-status{color:#d6dcea;line-height:1.6}
+#package-library{padding:10px 15px;background:#182a3cec}
 #game-controls:not([hidden]){
   position:absolute;z-index:5;top:14px;left:50%;transform:translateX(-50%);
   display:flex;align-items:center;gap:6px;padding:6px;

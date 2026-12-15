@@ -21,4 +21,6 @@ for (const file of files) {
   }
 }
 console.log(`Checked syntax and relative imports in ${files.length} files.`);
+const kit = spawnSync(process.execPath, [fileURLToPath(new URL('scripts/pack-scene-kit.mjs', root)), '--check'], { encoding: 'utf8' });
+if (kit.status !== 0) throw new Error(kit.stderr || 'Scene kit check failed');
 if (await readFile(new URL('sdk/hollowtable.js', root), 'utf8') !== await readFile(new URL('examples/extensions/initiative/hollowtable.js', root), 'utf8')) throw new Error('Refresh the portable example SDK from sdk/hollowtable.js.');

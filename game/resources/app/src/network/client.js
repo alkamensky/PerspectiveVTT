@@ -30,6 +30,8 @@ export class RoomConnection {
         this.members = message.members; this.catalog = message.assets; this.storage.update(this.catalog, this.canonical);
         this.avatarId = null;
         this.apply(); this.status('В комнате'); if (this.inFlight) this.sendBatch(); else this.flush();
+      } else if (message.type === 'sceneEvent') {
+        this.state?.packages?.receive(message);
       } else if (message.type === 'members') {
         this.members = message.members; this.status('В комнате');
       } else if (message.type === 'avatarDenied') {
@@ -72,6 +74,11 @@ export class RoomConnection {
     ws.onerror = () => {};
   }
   attach({ state, apply, onError }) { this.state = state; this.onApply = apply; this.onError = onError; this.observed = clone(state.project); this.apply(); }
+  sendSceneEvent(sceneId, packageId, data) {
+    if (this.connected && this.ws.readyState === 1 && this.ws.bufferedAmount < 65536) {
+      this.ws.send(JSON.stringify({ type: 'sceneEvent', sceneId, packageId, data }));
+    }
+  }
   selectAvatar(id) {
     if (!this.connected || this.ws.readyState !== 1 || this.avatarId === id) return;
     this.avatarId = id;

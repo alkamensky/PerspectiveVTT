@@ -101,6 +101,7 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     setup = data; displayHosting();
   }
   function display(connection) {
+    state.packages?.sync();
     state.occupiedAvatars = new Set(connection.members.filter(m => m.id !== session.playerId && m.avatarId).map(m => m.avatarId));
     if (state.view.isGame) state.view.callbacks.onCameraState?.(state.view.cameraInfo());
     state.networkBlocked = !connection.connected; refreshCameraBlock();
@@ -240,6 +241,7 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     current?.dispose(); current = null; sessionStorage.removeItem(SESSION_KEY);
     if (room) { window.location.href = window.location.origin; return; }
     state.occupiedAvatars = null;
+    state.packages?.sync();
     state.networkBlocked = false; state.roomSession = false; $('network-indicator').textContent = 'Локальная игра';
     $('network-create-form').hidden = false; $('network-connected').hidden = true; displayHosting(); block(); text('Ты вышел. Комната сохранена. Для подключения игроков PerspectiveVTT должен быть запущен у хоста.');
   };

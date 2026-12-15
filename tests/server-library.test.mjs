@@ -21,10 +21,13 @@ test('default library creates disk project immediately and deduplicates actual f
   const library = await openDefaultLibrary(path);
   assert.equal(library.fresh, true);
   assert.ok(JSON.parse(await readFile(join(path, 'project.json'))).scenes.length);
-  assert.deepEqual((await readdir(path)).sort(), ['library.json', 'project.json', 'Карты', 'Объекты', 'Персонажи', 'Текстуры'].sort());
+  assert.deepEqual((await readdir(path)).sort(), ['library.json', 'project.json', 'Карты', 'Объекты', 'Персонажи', 'Текстуры', 'Сцены'].sort());
+  const zip = await library.folder.putAsset({ id: 'islands', name: 'islands.zip', kind: 'scene', blob: new Blob(['archive']) });
+  assert.equal(zip.path[0], 'Сцены');
   const asset = await library.folder.putAsset({ id: 'first', name: 'hero.glb', kind: 'figure', blob: new Blob(['model']) });
   const reopened = await openDefaultLibrary(path);
   assert.equal(reopened.fresh, false);
+  assert.equal(await (await reopened.folder.getAsset('islands')).blob.text(), 'archive');
   const duplicate = await reopened.folder.putAsset({ id: 'second', name: 'copy.glb', kind: 'figure', blob: new Blob(['model']) });
   assert.equal(duplicate.id, asset.id);
   assert.equal(await readFile(join(path, ...asset.path), 'utf8'), 'model');
