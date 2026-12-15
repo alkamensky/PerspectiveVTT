@@ -78,9 +78,12 @@
             <label>Ключ владельца сервера<input id="network-key" class="form-input" type="password" autocomplete="off"/></label>
           </div>
           <label>Название партии<input id="network-room-name" class="form-input" maxlength="100" placeholder="Из названия сцены"/></label>
+          <label>3D-модели для игроков<select id="network-model-quality" class="form-input"><option value="compact">Облегчённые копии</option><option value="original">Оригиналы · большой трафик</option></select></label>
+          <p>Копии готовятся на этом компьютере. Лимит для фигурки — 8 МиБ, для карты — 24 МиБ. Если файл не удастся уменьшить, игроки увидят стандартную фигурку или поле без 3D-карты.</p>
           </details>
         </form>
         <div id="network-connected" hidden>
+          <p id="network-model-size" role="status" hidden></p>
           <div id="network-invite-row">
             <label id="network-internet-address-row" hidden>Прямой адрес для интернета<select id="network-internet-address" class="form-input"></select></label>
             <label><span id="network-invite-label">Приглашение через интернет</span><input id="network-invite" class="form-input" readonly placeholder="Интернет-адрес пока не получен"/></label><button id="network-copy-invite" class="secondary" type="button">Копировать приглашение</button>

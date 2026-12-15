@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { openDefaultLibrary, serveLibrary } from '../server/library.mjs';
 import { NodeDirectory } from '../server/directory.mjs';
 
@@ -61,8 +61,12 @@ test('library API persists bytes and rejects external origins and malformed proj
     const request = Readable.from([Buffer.from(body)]);
     request.method = method;
     request.headers = { host: '127.0.0.1:5198', ...headers };
-    const response = { writeHead(status) { this.status = status; }, end(data) { this.body = data; } };
+    const chunks = [];
+    const response = new Writable({ write(chunk, encoding, done) { chunks.push(chunk); done(); } });
+    response.writeHead = status => { response.status = status; };
     await serveLibrary(request, response, new URL('http://127.0.0.1:5198/api/library/' + route), library);
+    response.body = Buffer.concat(chunks);
+    response.chunks = chunks.length;
     return response;
   }
   assert.equal((await call('status', 'GET', '', { origin: 'https://external.example' })).status, 403);
@@ -72,5 +76,10 @@ test('library API persists bytes and rejects external origins and malformed proj
   const metadata = JSON.parse(uploaded.body);
   assert.equal(await readFile(join(path, ...metadata.path), 'utf8'), 'bytes');
   assert.equal((await call('assets/asset')).body.toString(), 'bytes');
+  const glb = Buffer.alloc(1024 * 1024, 17);
+  await call('assets', 'POST', glb, { 'x-hollowtable-asset': encodeURIComponent(JSON.stringify({ id: 'large', name: 'model.glb', kind: 'figure' })) });
+  const streamed = await call('assets/large');
+  assert.ok(streamed.chunks > 1);
+  assert.deepEqual(streamed.body, glb);
   assert.equal((await call('verify', 'POST')).status, 200);
 });

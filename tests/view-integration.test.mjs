@@ -101,6 +101,21 @@ test('remote previews move only the rendered root and expire back to the last sa
   } finally { view.dispose(); }
 });
 
+test('an over-budget GLB becomes a movable stock miniature with no stale loading marker', async () => {
+  const { view } = fixture();
+  try {
+    view.models.getContainer = async () => { throw Object.assign(Error('limit'), { placeholder: true }); };
+    const f = makeFigure('glb', 'Large', { x: 2, z: 1 }, 'over-budget');
+    await view.addItem(f);
+    const entry = view.entries.get(f.id);
+    assert.ok(entry.ring && entry.nativeBounds);
+    assert.ok(entry.visual.getChildMeshes().length > 1);
+    assert.equal(view.scene.getMeshByName('loading-model'), null);
+    view.updateItem({ ...f, position: { x: 4, y: 0, z: 1 } });
+    assert.equal(entry.root.position.x, 4);
+  } finally { view.dispose(); }
+});
+
 test('duplicate GLBs share a pending parse and can move before their geometry is ready', async () => {
   const { view } = fixture();
   const gate = Promise.withResolvers(); let parses = 0;

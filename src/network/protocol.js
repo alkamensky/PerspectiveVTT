@@ -50,8 +50,9 @@ export function applyOperations(project, operations) {
   }
   return project;
 }
-export function assetReferences(project) {
-  const scene = project.scenes.find(s => s.id === project.activeId);
+export function assetReferences(project, visibleOnly = false) {
+  let scene = project.scenes.find(s => s.id === project.activeId);
+  if (scene && visibleOnly) scene = { ...scene, figures: scene.figures.filter(f => f.visible !== false) };
   if (scene?.config?.perspective === 'package') return new Set([scene.config.packageId]);
   if (scene?.config?.perspective === '2d') return new Set([scene.config.imageId, ...scene.figures.flatMap(f => f.appearance ? [f.appearance.tokenAssetId] : ['token', 'map-tile'].includes(f.kind) ? [f.assetId] : [])].filter(Boolean));
   return new Set(scene ? [scene.config?.imageId, scene.config?.mapId, ...scene.figures.filter(f => f.kind !== 'map-tile').flatMap(f => [f.appearance ? f.appearance.modelAssetId || f.appearance.tokenAssetId : f.assetId, f.base?.enabled ? f.base.textureId : null])].filter(Boolean) : []);

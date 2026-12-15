@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
+const worker = spawnSync(process.execPath, [fileURLToPath(new URL('scripts/build-model-worker.mjs', root)), '--check'], { encoding: 'utf8' });
+if (worker.status !== 0) throw new Error(worker.stderr || 'Model worker check failed');
 const modules = (await readdir(new URL('src/', root), { recursive: true }))
   .filter(file => file.endsWith('.js')).map(file => new URL('src/' + file.replaceAll('\\', '/'), root));
 const infrastructure = (await Promise.all(['server/', 'scripts/', 'desktop/'].map(async directory =>

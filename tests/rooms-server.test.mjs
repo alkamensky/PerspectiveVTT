@@ -74,6 +74,33 @@ test('players receive lossless gzip for the engine and GLB when supported', asyn
   assert.ok(Buffer.from(await raw.arrayBuffer()).equals(body));
 });
 
+test('a saved room accepts one compact copy tied to its original hash and serves it to a new player', async t => {
+  const f = await start(t);
+  const owner = (await f.call('/api/rooms', f.service.adminKey, { project: project() })).data;
+  const path = '/api/rooms/' + owner.id;
+  const post = (body, info) => fetch(f.base + path + '/assets/model', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + owner.token,
+      'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify({ kind: 'figure', name: 'test.glb', ...info })) }, body,
+  });
+  const source = Buffer.alloc(2 * 1024 * 1024, 17);
+  const { hash } = await (await post(source)).json();
+  const session = (await f.call(path + '/session', owner.token)).data;
+  assert.equal(session.assets[0].delivery, 'legacy');
+  const data = Buffer.from('small'), compact = { delivery: 'compact', sourceSize: source.length, copyOf: hash };
+  assert.equal((await post(data, { ...compact, copyOf: 'other' })).status, 409);
+  assert.equal((await post(data, { ...compact, delivery: 'placeholder' })).status, 400);
+  assert.equal((await post(data, compact)).status, 200);
+  assert.equal((await post('changed', compact)).status, 409);
+  const player = (await f.call(path + '/join', null, { inviteToken: owner.inviteToken, name: 'New' })).data;
+  assert.equal(player.assets.length, 1);
+  assert.equal(player.assets[0].delivery, 'compact');
+  assert.equal(player.assets[0].sourceSize, source.length);
+  assert.equal(player.assets[0].size, data.length);
+  const res = await fetch(f.base + path + '/assets/model', { headers: { Authorization: 'Bearer ' + player.token } });
+  assert.ok(Buffer.from(await res.arrayBuffer()).equals(data));
+  assert.ok((await readFile(join(f.directory, owner.id, 'blobs', hash))).equals(source));
+});
+
 test('an occupied game port rejects cleanly instead of emitting an unhandled ws error', async t => {
   const f = await start(t);
   await assert.rejects(createRoomServer({ ...f.options, port: f.service.port }), e => e.code === 'EADDRINUSE');

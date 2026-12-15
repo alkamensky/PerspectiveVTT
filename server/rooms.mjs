@@ -10,6 +10,7 @@ import { createGzip } from 'node:zlib';
 import { validateProject, visibleProject, visibleMotion, updateProject } from './roomPolicy.mjs';
 import { assetReferences, diffProject, isPose, safeJSON } from '../src/network/protocol.js';
 import { isAvatar } from '../src/core/project.js';
+import { modelLimit, needsCopy } from '../src/network/model-delivery.js';
 
 const random = () => randomBytes(24).toString('hex');
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -61,7 +62,19 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
   const serialize = (room, fn) => { const result = room.queue.then(fn); room.queue = result.catch(() => {}); return result; };
   function member(room, token) { const m = room.members.find(m => same(m.tokenHash, hash(token || ''))); if (!m) throw error('Нет доступа к комнате.', 401); return m; }
   const bearer = req => req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
-  function metadata(room, project) { return [...assetReferences(project)].flatMap(id => room.assets[id] ? [{ id, name: room.assets[id].name, kind: room.assets[id].kind, size: room.assets[id].size, hash: room.assets[id].hash }] : []); }
+  function metadata(room, project) {
+    const result = [];
+    for (const id of assetReferences(project)) {
+      const file = room.assets[id]?.copy || room.assets[id];
+      if (!file) continue;
+      const { name, kind, size, hash, sourceSize, delivery } = file;
+      result.push({ id, name, kind, size, hash, sourceSize, delivery: needsCopy(file) ? 'legacy' : delivery });
+    }
+    return result;
+  }
+  function storedFiles(room) {
+    return Object.values(room.assets).flatMap(a => a.copy ? [a, a.copy] : [a]);
+  }
   function presence(room) {
     const scene = room.project.scenes.find(s => s.id === room.project.activeId);
     const members = new Map();
@@ -148,7 +161,7 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
         }
         if (action === 'assets' && assetId && req.method === 'GET') {
           if (!assetReferences(visibleProject(room.project, m.role)).has(assetId)) throw error('Материал недоступен.', 403);
-          const asset = room.assets[assetId]; if (!asset) throw error('ГМ ещё не передал материал.', 404);
+          const asset = room.assets[assetId]?.copy || room.assets[assetId]; if (!asset) throw error('ГМ ещё не передал материал.', 404);
           const path = join(room.path, 'blobs', asset.hash), info = await stat(path);
           await serveFile(req, res, path, info.size, 'application/octet-stream', /\.glb$/i.test(asset.name)); return;
         }
@@ -159,7 +172,7 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
           const meta = JSON.parse(decodeURIComponent(req.headers['x-hollowtable-asset'] || ''));
           if (typeof meta.name !== 'string' || meta.name.length > 255 || !['figure', 'prop', 'image', 'map', 'texture', 'scene'].includes(meta.kind)) throw error('Некорректные метаданные.');
           if (Number(req.headers['content-length']) > maxAsset) throw error('Файл больше 256 МиБ.', 413);
-          const used = Object.values(room.assets).reduce((total, a) => total + a.size, 0);
+          const used = storedFiles(room).reduce((total, a) => total + a.size, 0);
           if (used + maxAsset * room.uploads >= maxRoomBytes) throw error('Лимит комнаты — 5 ГиБ.', 413);
           const temporary = join(room.path, `upload-${random()}.tmp`), digest = createHash('sha256'); let size = 0;
           room.uploads++;
@@ -168,12 +181,31 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
             const digestHex = digest.digest('hex');
             await serialize(room, async () => {
               if (!rooms.has(room.id)) throw error('Комната закрыта.');
-              if (room.assets[assetId] && room.assets[assetId].hash !== digestHex) throw error('ID материала неизменяемый: импортируй изменённый файл как новый материал.', 409);
-              const unique = new Map(Object.values(room.assets).map(a => [a.hash, a.size])); unique.set(digestHex, size);
+              const { name, kind, delivery, sourceSize } = meta;
+              const file = { name, kind, size, hash: digestHex };
+              if (delivery !== undefined) {
+                if (!['original', 'compact', 'placeholder'].includes(delivery) || !/\.glb$/i.test(name)
+                  || !['figure', 'prop', 'map'].includes(kind) || !Number.isSafeInteger(sourceSize)
+                  || sourceSize < size || (delivery === 'original' && sourceSize !== size)
+                  || (delivery === 'compact' && (!size || size > modelLimit(kind)))
+                  || (delivery === 'placeholder' && size !== 0)) throw error('Некорректная копия модели.');
+                Object.assign(file, { delivery, sourceSize });
+              }
+              // Older rooms store an immutable original. Add one derivative only
+              // if the local library still holds that exact source.
+              const prior = room.assets[assetId], existing = prior?.copy || prior;
+              const upgrade = prior && !prior.copy && needsCopy(prior) && prior.hash === meta.copyOf
+                && prior.size === sourceSize && prior.kind === kind && prior.name === name && delivery;
+              if (existing && !upgrade) {
+                if (existing.hash !== digestHex) throw error('ID материала неизменяемый: импортируй изменённый файл как новый материал.', 409);
+                json(res, { saved: true, hash: digestHex }); return;
+              }
+              const unique = new Map(storedFiles(room).map(a => [a.hash, a.size])); unique.set(digestHex, size);
               if ([...unique.values()].reduce((sum, n) => sum + n, 0) > maxRoomBytes) throw error('Лимит комнаты — 5 ГиБ.', 413);
               try { await stat(join(room.path, 'blobs', digestHex)); await rm(temporary, { force: true }); }
               catch (e) { if (e.code !== 'ENOENT') throw e; await rename(temporary, join(room.path, 'blobs', digestHex)); }
-              room.assets[assetId] = { name: meta.name, kind: meta.kind, size, hash: digestHex };
+              if (upgrade) prior.copy = file;
+              else room.assets[assetId] = file;
               await persist(room); broadcast(room); json(res, { saved: true, hash: digestHex });
             });
           } finally { room.uploads--; await rm(temporary, { force: true }); }

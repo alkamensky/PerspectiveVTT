@@ -53,6 +53,26 @@ try {
     return { sandbox: p.sandbox, contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration };
   });
   assert.deepEqual(preferences, { sandbox: true, contextIsolation: true, nodeIntegration: false });
+  // Verify packaged worker + WASM in the real sandbox, without requiring an npm runtime.
+  const demo = await readFile(join(root, 'examples', 'demo-animated-robot.glb'));
+  const animationCount = await page.evaluate(async data => {
+    const bytes = Uint8Array.fromBase64(data).buffer;
+    const worker = new Worker('/src/network/model-worker.js', { type: 'module' });
+    try {
+      const copy = await new Promise((resolve, reject) => {
+        worker.onmessage = event => resolve(event.data);
+        worker.onerror = event => reject(Error(event.message));
+        worker.postMessage({ bytes, kind: 'figure' }, [bytes]);
+      });
+      if (!copy) throw Error('Packaged model worker failed');
+      const B = window.BABYLON;
+      const container = await B.SceneLoader.LoadAssetContainerAsync('file:', new Uint8Array(await copy.arrayBuffer()), B.EngineStore.LastCreatedScene, undefined, '.glb');
+      const count = container.animationGroups.length;
+      container.dispose();
+      return count;
+    } finally { worker.terminate(); }
+  }, demo.toString('base64'));
+  assert.ok(animationCount > 0);
   const base = new URL(page.url()).origin;
   const setup = await (await fetch(base + '/api/multiplayer/setup')).json();
   assert.ok(setup.url);

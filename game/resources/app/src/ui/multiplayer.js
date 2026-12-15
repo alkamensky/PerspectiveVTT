@@ -1,7 +1,8 @@
 import { RoomConnection, roomRequest } from '../network/client.js';
 import { createRoomReconciler } from '../network/reconcile.js';
 import { assetReferences, clone } from '../network/protocol.js';
-import { getAsset } from '../storage.js';
+import { getAsset, listAssets } from '../storage.js';
+import { deliverModel, savedModel } from '../network/model-delivery.js';
 import { SESSION_KEY, OWNER_SESSION_KEY } from '../network/bootstrap.js';
 import { serverOrigin, invitationURL } from '../network/invitations.js';
 
@@ -11,14 +12,14 @@ export async function uploadSceneAssets(connection, uploaded, upload, reportErro
   const attempted = new Set();
   async function worker() {
     while (connection.connected) {
-      const refs = assetReferences(connection.canonical);
-      const available = new Set(connection.catalog.map(a => a.id));
+      const refs = assetReferences(connection.canonical, true);
+      const available = new Set(connection.catalog.filter(a => a.delivery !== 'legacy').map(a => a.id));
       const id = [...refs].find(ref => !attempted.has(ref) && !uploaded.has(ref) && !available.has(ref));
       if (!id) return;
       attempted.add(id);
       try { await upload(id); if (connection.connected) uploaded.add(id); }
       catch (error) {
-        if (connection.connected && assetReferences(connection.canonical).has(id)) reportError(error);
+        if (connection.connected && assetReferences(connection.canonical, true).has(id)) reportError(error);
       }
     }
   }
@@ -100,8 +101,26 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     if (data.setupVersion !== 5) throw new Error('Код игры обновлён, но запущен старый процесс сервера. Закрой прежнее окно запуска PerspectiveVTT и запусти игру заново.');
     setup = data; displayHosting();
   }
+  function modelSummary(connection) {
+    const refs = assetReferences(connection.canonical, true);
+    const files = connection.catalog.filter(a => refs.has(a.id) && a.delivery);
+    const summary = $('network-model-size');
+    summary.hidden = !files.length;
+    if (!files.length) return;
+    const mib = bytes => (bytes / 1048576).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+    const ready = files.filter(a => a.delivery !== 'legacy');
+    const source = ready.reduce((sum, a) => sum + a.sourceSize, 0), size = ready.reduce((sum, a) => sum + a.size, 0);
+    const skipped = files.filter(a => a.delivery === 'placeholder');
+    summary.dataset.warning = String(skipped.length > 0);
+    const lines = [];
+    if (ready.length) lines.push(`3D-модели · ${ready.length} шт. · ${source === size ? '' : mib(source) + ' → '}${mib(size)} МиБ до сетевого сжатия`);
+    if (ready.length < files.length) lines.push('Ожидаем копии из библиотеки ГМа');
+    if (skipped.length) lines.push('Превышен лимит, показана замена или поле без карты — ' + skipped.map(a => a.name).join(', '));
+    summary.textContent = lines.join('. ');
+  }
   function display(connection) {
     state.packages?.sync();
+    modelSummary(connection);
     state.occupiedAvatars = new Set(connection.members.filter(m => m.id !== session.playerId && m.avatarId).map(m => m.avatarId));
     if (state.view.isGame) state.view.callbacks.onCameraState?.(state.view.cameraInfo());
     state.networkBlocked = !connection.connected; refreshCameraBlock();
@@ -114,14 +133,31 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
   async function uploadMaterials() {
     if (!current?.connected || uploading === current || current.session.role !== 'gm' || room) return;
     const connection = uploading = current;
-    let failure;
+    let failure, library;
     try {
       await uploadSceneAssets(connection, uploaded, async id => {
-        const asset = await getAsset(id); if (!asset) throw new Error('Файл отсутствует в библиотеке ГМа: ' + id);
-        if (connection !== current || !assetReferences(connection.canonical).has(id)) throw new Error('Сцена сменилась.');
+        library ??= listAssets().then(files => new Map(files.map(a => [a.id, a])));
+        let asset = (await library).get(id);
+        let prepared = !connection.originalModels && asset && await savedModel(asset);
+        const check = () => {
+          if (connection !== current || !connection.connected || !assetReferences(connection.canonical, true).has(id)) throw new Error('Сцена сменилась.');
+        };
+        check();
+        if (!prepared) {
+          asset = await getAsset(id, { modelBytes: !connection.originalModels });
+          if (!asset) throw new Error('Файл отсутствует в библиотеке ГМа: ' + id);
+          check();
+          text(`Подготовка для игроков · ${asset.name}…`);
+          prepared = await deliverModel(asset, connection.originalModels);
+        }
+        check();
+        const { blob, ...details } = prepared;
+        const meta = { name: asset.name, kind: asset.kind, ...details };
+        if (connection.catalog.some(a => a.id === id && a.delivery === 'legacy')) meta.copyOf = asset.hash;
         text(`Передача материалов · ${asset.name}…`);
-        const response = await fetch(`${connection.base}/api/rooms/${connection.id}/assets/${encodeURIComponent(id)}`, { method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify({ name: asset.name, kind: asset.kind })) }, body: asset.blob, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(120000) });
+        const response = await fetch(`${connection.base}/api/rooms/${connection.id}/assets/${encodeURIComponent(id)}`, { method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify(meta)) }, body: blob, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(120000) });
         if (!response.ok) throw new Error((await response.json()).error || 'Ошибка передачи файла.');
+        if (details.delivery === 'placeholder') notify(`«${asset.name}» превышает лимит. Для полной детализации открой новую партию с оригиналами.`, true);
       }, error => { failure = error; notify('Передача материалов: ' + error.message, true); });
       if (current === connection && current.connected) text(failure?.message || 'Материалы текущей сцены переданы.');
     } finally { if (uploading === connection) uploading = null; }
@@ -206,7 +242,7 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
       text('Открываю партию…');
       const snapshot = await roomRequest(base, '/api/rooms', { token: key, body: { name: $('network-room-name').value.trim() || state.active.name, project } });
       const status = await roomRequest(base, '/api/rooms/status');
-      const credentials = { base, id: snapshot.id, token: snapshot.token, inviteToken: snapshot.inviteToken, publicURL: status.publicURL || (setup?.url === base ? setup.publicURL : base) };
+      const credentials = { base, id: snapshot.id, token: snapshot.token, inviteToken: snapshot.inviteToken, publicURL: status.publicURL || (setup?.url === base ? setup.publicURL : base), originalModels: $('network-model-quality').value === 'original' };
       attach(new RoomConnection(credentials, snapshot), credentials);
       if (local && !setup.hosting.localOnly && (setup.hosting.status === 'idle' || setup.hosting.externalCheck?.status === 'not-tested')) await $('network-internet').onclick();
     } catch (e) { text('Не удалось открыть партию: ' + e.message); }

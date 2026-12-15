@@ -1,4 +1,5 @@
-import { mkdir, lstat, readFile, open, rename, rm } from 'node:fs/promises';
+import { mkdir, lstat, open, rename, rm } from 'node:fs/promises';
+import { openAsBlob } from 'node:fs';
 import { resolve, join } from 'node:path';
 
 function leaf(name) {
@@ -37,7 +38,7 @@ export class NodeDirectory {
     return {
       getFile: async () => {
         await inspect(target);
-        try { return new File([await readFile(target)], name); }
+        try { return new File([await openAsBlob(target)], name); }
         catch (error) { if (error.code === 'ENOENT') throw new DOMException('File not found', 'NotFoundError'); throw error; }
       },
       createWritable: async () => {

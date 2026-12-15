@@ -1,4 +1,4 @@
-import { getAsset } from '../storage.js';
+import { getAsset, storageInfo } from '../storage.js';
 import { wrapDegrees } from '../cameraMath.js';
 import { babylon as B, color } from './engine.js';
 import { BaseView } from './bases.js';
@@ -24,7 +24,8 @@ export class ModelView {
   async getContainer(assetId) {
     if (this.modelTemplates.has(assetId)) return this.modelTemplates.get(assetId);
     if (this.loading.has(assetId)) return this.loading.get(assetId);
-    const pending = this.loadContainer(assetId);
+    // Register the load before it can acquire a slot or check for cancellation.
+    const pending = Promise.resolve().then(() => this.loadContainer(assetId));
     this.loading.set(assetId, pending);
     try {
       const container = await pending;
@@ -40,13 +41,18 @@ export class ModelView {
   }
 
   async loadContainer(assetId) {
-    const record = await getAsset(assetId);
-    if (!record) throw new Error('Файл модели не найден.');
-    const file = new File([record.blob], record.name || 'model.glb', { type: 'model/gltf-binary' });
-    // Waiting on the GM or HTTP never occupies a Babylon parser slot.
+    // The local library can contain dozens of 100 MB originals. Read only
+    // when the parser is available. Remote players wait outside this queue.
+    const remote = storageInfo().mode === 'room';
+    const downloaded = remote ? await getAsset(assetId) : null;
     if (this.parsers >= 2) await new Promise(resolve => this.parseQueue.push(resolve));
     else this.parsers++;
     try {
+      if (!this.loading.has(assetId)) throw new Error('Сцена сменилась.');
+      const record = remote ? downloaded : await getAsset(assetId, { modelBytes: true });
+      if (!record) throw new Error('Файл модели не найден.');
+      if (record.delivery === 'placeholder') throw Object.assign(new Error('Модель превышает лимит передачи.'), { placeholder: true });
+      const file = record.bytes ? new Uint8Array(record.bytes) : new File([record.blob], record.name || 'model.glb', { type: 'model/gltf-binary' });
       if (!this.loading.has(assetId)) throw new Error('Сцена сменилась.');
       const container = await B.SceneLoader.LoadAssetContainerAsync('file:', file, this.host.scene, undefined, '.glb');
       container.removeAllFromScene();
@@ -142,11 +148,21 @@ export class ModelView {
         const markerMaterial = marker.material = new B.StandardMaterial('loading-material', this.host.scene);
         markerMaterial.disableLighting = true; markerMaterial.emissiveColor = color('#207d84'); markerMaterial.alpha = .8;
         this.updateItem(entry.record);
-        const container = await this.getContainer(renderRecord.assetId);
+        const container = await this.getContainer(renderRecord.assetId).catch(error => {
+          if (error.placeholder) return null;
+          throw error;
+        });
         // Removal/replacement can happen while the file is still loading.
         // The obsolete request must not resurrect meshes outside entries.
         if (this.entries.get(record.id) !== entry) return;
         marker.dispose(false, true);
+        if (!container) {
+          this.buildStarterFigure(entry, false);
+          entry.nativeBounds = this.modelBounds([visual]);
+          this.addRing(entry);
+          this.updateItem(entry.record);
+          return;
+        }
         const instance = container.instantiateModelsToScene(name => `${record.id}:${name}`, false, { doNotInstantiate: true });
         entry.instance = instance;
         // Measure the asset in its own coordinates. The temporary root may
