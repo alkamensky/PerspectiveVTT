@@ -4,6 +4,7 @@ import { overlayPositions } from '../overlayMath.js';
 import { normalizeBase } from '../core/bases.js';
 import { normalizeModelSize } from '../core/modelSize.js';
 import { tileDimensions, tileBounds, mainMapBounds } from '../core/mapTiles.js';
+import { isAvatar } from '../core/project.js';
 
 export function createSelectionUI({
   state,
@@ -24,8 +25,8 @@ export function createSelectionUI({
     $('selected-pill').hidden = !fig;
     $('open-properties').disabled = !fig;
     $('open-properties').title = fig ? 'Параметры выбранного объекта' : 'Сначала выбери фигурку на поле';
-    $('selected-follow').disabled = !fig;
-    if ($('camera-panel') && !$('camera-panel').hidden) renderCameraControls();
+    $('object-follow').disabled = $('selected-follow').disabled = !fig || (state.view?.isGame && (!isAvatar(fig) || state.occupiedAvatars?.has(fig.id)));
+    if (state.view?.isGame || ($('camera-panel') && !$('camera-panel').hidden)) renderCameraControls();
     if (!fig) { $('selection-controls').hidden = true; $('object-popover').hidden = true; refreshCameraBlock(); return; }
     $('selected-name').textContent = fig.name;
     $('popover-title').textContent = fig.name;

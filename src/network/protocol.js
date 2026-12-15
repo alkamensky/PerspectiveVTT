@@ -1,5 +1,7 @@
 // Identified records, not array indices: simultaneous edits cannot target the wrong miniature.
 export const clone = value => structuredClone(value);
+export const isPose = op => op.scope === 'figure' && !op.unset?.length && op.patch &&
+  Object.keys(op.patch).every(key => key === 'position' || key === 'rotation');
 export function safeJSON(value, limit = 16 * 1024 * 1024) {
   const text = JSON.stringify(value);
   if (!text || new TextEncoder().encode(text).length > limit) throw new Error('Слишком большой сетевой пакет.');

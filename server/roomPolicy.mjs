@@ -38,7 +38,8 @@ export function validateProject(input) {
     if (!id(scene.id) || sceneIds.has(scene.id) || typeof scene.name !== 'string' || scene.name.length > 200 || !Array.isArray(scene.figures) || scene.figures.length > 1000) throw new Error('Некорректная сцена.');
     sceneIds.add(scene.id);
     const c = scene.config;
-    if (c?.perspective !== undefined && !['2d', '3d'].includes(c.perspective)) throw new Error('Неизвестный вид сцены.');
+    if (c?.perspective !== undefined && !['2d', '3d', 'game'].includes(c.perspective)) throw new Error('Неизвестный вид сцены.');
+    if (c?.cinematic !== undefined && typeof c.cinematic !== 'boolean') throw new Error('Некорректный режим камеры.');
     if (!c || !['square', 'hex'].includes(c.grid) || !Number.isInteger(c.cols) || !Number.isInteger(c.rows) || !finite(c.cols, 2, 200) || !finite(c.rows, 2, 200)) throw new Error('Некорректная сетка.');
     for (const key of ['cellSize', 'mapWidth', 'mapHeight', 'gridOffsetX', 'gridOffsetZ']) if (c[key] !== undefined
       && !finite(c[key], key === 'cellSize' ? .05 : key.startsWith('gridOffset') ? -10000 : .1, key === 'cellSize' ? 20 : 10000)) throw new Error('Некорректный масштаб сетки или карты.');
@@ -72,6 +73,18 @@ export function visibleProject(project, role) {
   })) };
   return { version: 1, activeId: scene.id, scenes: [scene], extensions: clone(extensions), extensionData: publicData(project.extensionData, ids) };
 }
+// A transient pose never mutates the project. Build a fresh, small packet so
+// neither arbitrary fields nor private figures can cross this channel.
+export function visibleMotion(project, data, role) {
+  if (data.sceneId !== project.activeId) return null;
+  const scene = project.scenes.find(s => s.id === data.sceneId);
+  const f = scene.figures.find(item => item.id === data.id);
+  if (!f || !f.visible || f.locked || (role !== 'gm' && f.kind === 'map-tile')) return null;
+  const { position, rotation } = data;
+  if (!['x', 'y', 'z'].every(k => finite(position?.[k], -10000, 10000)) || !finite(rotation, -360000, 360000)) return null;
+  return { type: 'motion', sceneId: scene.id, id: f.id, position: { x: position.x, y: position.y, z: position.z }, rotation };
+}
+
 export function updateProject(project, raw, role) {
   const operations = safeJSON(raw, 2 * 1024 * 1024);
   if (!Array.isArray(operations) || !operations.length || operations.length > 300) throw new Error('Некорректный пакет изменений.');

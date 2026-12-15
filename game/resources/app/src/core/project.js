@@ -6,6 +6,11 @@ import { cellCenter } from '../grids.js';
 
 export const DEFAULT_CONFIG = Object.freeze({ perspective: '3d', cols: 24, rows: 16, grid: 'square', snap: true, showGrid: true, imageId: null, mapId: null });
 
+export function isAvatar(figure) {
+  return !!figure && !!figure.visible && !figure.locked && figure.category !== 'props' &&
+    (figure.appearance ? !!figure.appearance.modelAssetId : ['stock', 'robot', 'glb'].includes(figure.kind));
+}
+
 /** @returns {FigureRecord} */
 export function makeFigure(kind, name, position, assetId = null, category = 'characters') {
   return { id: crypto.randomUUID(), kind, name, category, position: { x: position.x, y: position.y || 0, z: position.z }, scale: 1, rotation: 0, elevation: 0, visible: true, assetId };

@@ -57,7 +57,7 @@ export function createCommands(state, onChange = () => {}) {
   };
   for (const key of Object.keys(commands)) if (key !== 'figure') {
     const command = commands[key];
-    commands[key] = (...args) => { const result = command(...args); onChange(key); return result; };
+    commands[key] = (...args) => { const result = command(...args); onChange(key, result, args[1]); return result; };
   }
   return commands;
 }

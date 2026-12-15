@@ -7,25 +7,97 @@ import { buildToken, updateToken } from './tokens.js';
 import { buildMapTile, updateMapTile } from './mapTiles.js';
 import { characterVisual } from '../core/characters.js';
 import { applyPresentation } from './presentation.js';
+import { isAvatar } from '../core/project.js';
 
 export class ModelView {
   constructor(host) {
     this.host = host;
     this.entries = new Map();
     this.modelTemplates = new Map();
+    this.loading = new Map();
+    this.parsers = 0;
+    this.parseQueue = [];
+    this.motions = new Map();
     this.bases = new BaseView(host);
   }
 
   async getContainer(assetId) {
     if (this.modelTemplates.has(assetId)) return this.modelTemplates.get(assetId);
+    if (this.loading.has(assetId)) return this.loading.get(assetId);
+    const pending = this.loadContainer(assetId);
+    this.loading.set(assetId, pending);
+    try {
+      const container = await pending;
+      if (this.loading.get(assetId) !== pending) {
+        container.dispose();
+        throw new Error('Сцена сменилась.');
+      }
+      this.modelTemplates.set(assetId, container);
+      return container;
+    } finally {
+      if (this.loading.get(assetId) === pending) this.loading.delete(assetId);
+    }
+  }
+
+  async loadContainer(assetId) {
     const record = await getAsset(assetId);
-    if (!record) throw new Error('Не найден файл модели в IndexedDB.');
+    if (!record) throw new Error('Файл модели не найден.');
     const file = new File([record.blob], record.name || 'model.glb', { type: 'model/gltf-binary' });
-    // Babylon's sceneFilename argument accepts the browser File object.
-    const container = await B.SceneLoader.LoadAssetContainerAsync('file:', file, this.host.scene, undefined, '.glb');
-    container.removeAllFromScene();
-    this.modelTemplates.set(assetId, container);
-    return container;
+    // Waiting on the GM or HTTP never occupies a Babylon parser slot.
+    if (this.parsers >= 2) await new Promise(resolve => this.parseQueue.push(resolve));
+    else this.parsers++;
+    try {
+      if (!this.loading.has(assetId)) throw new Error('Сцена сменилась.');
+      const container = await B.SceneLoader.LoadAssetContainerAsync('file:', file, this.host.scene, undefined, '.glb');
+      container.removeAllFromScene();
+      return container;
+    } finally {
+      if (this.parseQueue.length) this.parseQueue.shift()();
+      else this.parsers--;
+    }
+  }
+
+  pruneTemplates(refs = new Set()) {
+    for (const id of this.loading.keys()) if (!refs.has(id)) this.loading.delete(id);
+    for (const [id, container] of this.modelTemplates) {
+      if (!refs.has(id)) { container.dispose(); this.modelTemplates.delete(id); }
+    }
+  }
+
+  previewMotion(pose) {
+    const entry = this.entries.get(pose.id);
+    if (!entry || entry.record.locked || !entry.record.visible || this.host.camera.followTargetId === pose.id ||
+        this.host.input?.draggingId === pose.id || this.host.input?.rotatingId === pose.id) return;
+    this.motions.set(pose.id, { ...pose, age: 0 });
+  }
+
+  confirmMotion(id, through = Infinity) {
+    const pose = this.motions.get(id);
+    if (!pose || pose.sequence > through) return;
+    this.motions.delete(id);
+    const entry = this.entries.get(id);
+    if (entry) this.updateItem(entry.record);
+  }
+
+  clearMotion() { for (const id of this.motions.keys()) this.confirmMotion(id); }
+
+  tickMotion(dt) {
+    for (const [id, pose] of this.motions) {
+      const entry = this.entries.get(id);
+      const remaining = .05 - pose.age;
+      pose.age += dt;
+      if (!entry || pose.age > 1 || entry.record.locked || !entry.record.visible) { this.confirmMotion(id); continue; }
+      // Only the render transform is interpolated. The next edit always starts
+      // from the authoritative record, including after a lost connection.
+      const t = remaining > 0 ? Math.min(1, dt / remaining) : 1;
+      const p = entry.root.position;
+      const y = entry.isMapTile ? .003 : this.host.is2d ? 0 : pose.position.y + (entry.record.elevation || 0);
+      p.x += (pose.position.x - p.x) * t;
+      p.y += (y - p.y) * t;
+      p.z += (pose.position.z - p.z) * t;
+      const delta = pose.rotation * Math.PI / 180 - entry.root.rotation.y;
+      entry.root.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * t;
+    }
   }
 
   modelBounds(roots) {
@@ -65,14 +137,22 @@ export class ModelView {
         await buildToken(entry, this.host, () => this.entries.get(record.id) === entry);
         if (this.entries.get(record.id) !== entry) return;
       } else if (renderRecord.kind === 'glb') {
+        const marker = B.MeshBuilder.CreateCylinder('loading-model', { height: 1.2, diameterTop: .34, diameterBottom: .68, tessellation: 8 }, this.host.scene);
+        marker.parent = miniature; marker.position.y = .6; marker.metadata = { figureId: record.id };
+        const markerMaterial = marker.material = new B.StandardMaterial('loading-material', this.host.scene);
+        markerMaterial.disableLighting = true; markerMaterial.emissiveColor = color('#207d84'); markerMaterial.alpha = .8;
+        this.updateItem(entry.record);
         const container = await this.getContainer(renderRecord.assetId);
         // Removal/replacement can happen while the file is still loading.
         // The obsolete request must not resurrect meshes outside entries.
         if (this.entries.get(record.id) !== entry) return;
+        marker.dispose(false, true);
         const instance = container.instantiateModelsToScene(name => `${record.id}:${name}`, false, { doNotInstantiate: true });
         entry.instance = instance;
-        for (const node of instance.rootNodes) node.parent = visual;
+        // Measure the asset in its own coordinates. The temporary root may
+        // already be anywhere on the board, rotated, scaled or elevated.
         const bounds = this.modelBounds(instance.rootNodes);
+        for (const node of instance.rootNodes) node.parent = visual;
         entry.nativeBounds = bounds;
         entry.animations = instance.animationGroups || [];
         for (const group of entry.animations) group.stop();
@@ -90,7 +170,8 @@ export class ModelView {
       // Network updates may have arrived while this model was loading.
       this.updateItem(entry.record);
     } catch (error) {
-      if (this.entries.get(record.id) === entry) this.removeItem(record.id);
+      if (this.entries.get(record.id) !== entry) return;
+      this.removeItem(record.id);
       throw error;
     }
   }
@@ -140,6 +221,19 @@ export class ModelView {
   updateItem(record) {
     const entry = this.entries.get(record.id);
     if (!entry) return;
+    // A slower, already committed update still changes the rollback point,
+    // but interpolation must keep starting at the newest displayed pose.
+    const preview = this.motions.has(record.id) && !record.locked && record.visible;
+    const position = preview && entry.root.position.clone();
+    const rotation = entry.root.rotation.y;
+    this.syncRecord(entry, record);
+    if (preview) {
+      entry.root.position.copyFrom(position);
+      entry.root.rotation.y = rotation;
+    }
+  }
+
+  syncRecord(entry, record) {
     if (entry.isMapTile) { updateMapTile(entry, record, this.host); applyPresentation(entry,record,this.host); return; }
     if (entry.isToken) { updateToken(entry, record, this.host); applyPresentation(entry,record,this.host); return; }
     entry.record = structuredClone(record);
@@ -167,12 +261,14 @@ export class ModelView {
     entry.root.scaling.setAll(record.scale || 1);
     applyPresentation(entry,record,this.host);
     if (this.host.camera.cameraMode === 'follow' && this.host.camera.followTargetId === record.id) {
+      if (this.host.isGame && !isAvatar(record)) { this.host.camera.returnToTable(); return; }
       this.host.camera.followYaw = entry.root.rotation.y;
       this.host.camera.updateFollowCamera();
     }
   }
 
   removeItem(id) {
+    this.motions.delete(id);
     const entry = this.entries.get(id);
     if (!entry) return;
     if (this.host.camera.followTargetId === id) this.host.camera.setCameraMode('free');
@@ -229,8 +325,7 @@ export class ModelView {
 
   dispose() {
     this.clearItems();
-    for (const container of this.modelTemplates.values()) container.dispose();
-    this.modelTemplates.clear();
+    this.pruneTemplates();
     this.bases.dispose();
   }
 }

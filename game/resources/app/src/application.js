@@ -34,10 +34,13 @@ export async function startApplication({ initializeStorage = initializeFolderSto
   if (!['gm', 'player'].includes(session.role) || typeof session.playerId !== 'string' || !session.playerId) throw new Error('Некорректная сессия.');
   const identity = Object.seal({ role: session.role, playerId: session.playerId });
   let extensions, multiplayer;
-  const commands = createCommands(state, method => { extensions?.changed(method); multiplayer?.capture(); });
+  const commands = createCommands(state, (method, result, patch) => { extensions?.changed(method); multiplayer?.capture(method, result, patch); });
   const feedback = createFeedback(state);
   const localPersist = feedback.persist;
-  feedback.persist = () => { multiplayer?.capture(); localPersist(); };
+  feedback.persist = () => {
+    if (!multiplayer?.connection?.applying) { multiplayer?.capture(); multiplayer?.connection?.flush(); }
+    localPersist();
+  };
   if (identity.role === 'player') document.body?.classList.add('room-player');
   installFolderLibrary({ state, notify: feedback.notify, flush: feedback.flush });
   const panels = createPanels({
@@ -128,7 +131,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
 
   state.view = new VTTView($('render-canvas'), {
     role: identity.role,
-    canTransform: id => identity.role === 'gm' || commands.figure(id)?.kind !== 'map-tile',
+    canTransform: id => identity.role === 'gm' || (!state.occupiedAvatars?.has(id) && commands.figure(id)?.kind !== 'map-tile'),
     onTransform: (id, patch) => commands.updateFigure(id, patch),
     onSelect: () => { selectionUI.renderSelection(); extensions?.selectionChanged(); },
     onSelectionProjection: selectionUI.drawSelectionControls,
@@ -137,7 +140,10 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     onRotating: updateRotationField,
     onRotateEnd: () => { selectionUI.renderSelection(); feedback.persist(); },
     onError: message => feedback.notify(message, true),
-    onCameraState: () => { cameraUI.renderCameraControls(); extensions?.cameraChanged(); },
+    onCameraState: info => {
+      multiplayer?.connection?.selectAvatar(info.perspective === 'game' ? info.followId : null);
+      cameraUI.renderCameraControls(); extensions?.cameraChanged();
+    },
     onFollowTransform: updateRotationField,
     onTransformEnd: id => {
       if (commands.figure(id)) { feedback.persist(); selectionUI.renderSelection(); }

@@ -6,8 +6,10 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { WebSocketServer } from 'ws';
-import { validateProject, visibleProject, updateProject } from './roomPolicy.mjs';
-import { assetReferences, diffProject } from '../src/network/protocol.js';
+import { createGzip } from 'node:zlib';
+import { validateProject, visibleProject, visibleMotion, updateProject } from './roomPolicy.mjs';
+import { assetReferences, diffProject, isPose } from '../src/network/protocol.js';
+import { isAvatar } from '../src/core/project.js';
 
 const random = () => randomBytes(24).toString('hex');
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -20,6 +22,16 @@ async function jsonBody(req, limit = 16 * 1024 * 1024) {
 }
 function json(res, data, status = 200) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); }
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,128}$/.test(value) && !['.', '..', '__proto__', 'constructor', 'prototype'].includes(value);
+
+async function serveFile(req, res, path, size, type, compressible) {
+  const gzip = compressible && size >= 4096 && (req.headers['accept-encoding'] || '').split(',').some(value =>
+    /^gzip(?:\s*;\s*q=(?:1(?:\.0+)?|0?\.\d*[1-9]\d*))?$/i.test(value.trim()));
+  res.writeHead(200, { 'Content-Type': type, Vary: 'Accept-Encoding', ...(gzip ? { 'Content-Encoding': 'gzip' } : { 'Content-Length': size }) });
+  if (req.method === 'HEAD') return res.end();
+  const stream = createReadStream(path);
+  if (gzip) await pipeline(stream, createGzip({ level: 1 }), res);
+  else await pipeline(stream, res);
+}
 
 export async function createRoomServer({ root, directory, port = 30000, host = '::', publicURL = '', adminKey = '', observeProbe } = {}) {
   directory = resolve(directory); root = resolve(root);
@@ -40,7 +52,7 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
       await rename(temp, join(room.path, 'room.json'));
     } finally { await rm(temp, { force: true }); }
   }
-  const runtime = value => ({ ...value, path: join(directory, value.id), peers: new Set(), queue: Promise.resolve(), uploads: 0 });
+  const runtime = value => ({ ...value, path: join(directory, value.id), peers: new Set(), queue: Promise.resolve(), uploads: 0, motionSequence: 0 });
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^[a-f0-9]{48}$/.test(entry.name)) continue;
     try { const data = JSON.parse(await readFile(join(directory, entry.name, 'room.json'), 'utf8')); data.project = validateProject(data.project); if (data.id !== entry.name || !Array.isArray(data.members) || !data.assets) throw new Error('Некорректная комната.'); rooms.set(data.id, runtime(data)); }
@@ -50,14 +62,40 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
   function member(room, token) { const m = room.members.find(m => same(m.tokenHash, hash(token || ''))); if (!m) throw error('Нет доступа к комнате.', 401); return m; }
   const bearer = req => req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
   function metadata(room, project) { return [...assetReferences(project)].flatMap(id => room.assets[id] ? [{ id, name: room.assets[id].name, kind: room.assets[id].kind, size: room.assets[id].size, hash: room.assets[id].hash }] : []); }
-  function presence(room) { return [...new Map([...room.peers].filter(p => p.member).map(p => [p.member.id, { id: p.member.id, name: p.member.name, role: p.member.role }])).values()]; }
+  function presence(room) {
+    const scene = room.project.scenes.find(s => s.id === room.project.activeId);
+    const members = new Map();
+    for (const peer of room.peers) {
+      if (peer.avatarId && (scene.config.perspective !== 'game' || !isAvatar(scene.figures.find(f => f.id === peer.avatarId)))) peer.avatarId = null;
+      const { id, name, role } = peer.member;
+      members.set(id, { id, name, role, ...(peer.avatarId ? { avatarId: peer.avatarId } : {}) });
+    }
+    return [...members.values()];
+  }
+  function taken(peer, id) {
+    return !!id && [...peer.room.peers].some(other => other !== peer && other.ws.readyState === 1 && other.avatarId === id);
+  }
   function send(peer, data) { if (peer.ws.readyState !== 1) return; if (peer.ws.bufferedAmount > 4 * 1024 * 1024) { peer.ws.close(1013, 'Slow connection'); return; } peer.ws.send(JSON.stringify(data)); }
   function snapshot(room, m) { const project = visibleProject(room.project, m.role); return { project, assets: metadata(room, project), revision: room.revision, session: { role: m.role, playerId: m.id }, name: room.name, members: presence(room) }; }
-  function broadcast(room) {
+  function broadcast(room, through) {
+    const members = presence(room);
+    // A role sees the same immutable snapshot. Most players also share the
+    // last snapshot, so a busy room only needs one diff per audience.
+    const views = new Map(), deltas = new Map();
     for (const peer of room.peers) {
       if (!peer.member) continue;
-      const next = visibleProject(room.project, peer.member.role);
-      send(peer, { type: 'patch', revision: room.revision, operations: diffProject(peer.previous, next), assets: metadata(room, next), members: presence(room) }); peer.previous = next;
+      const { role } = peer.member;
+      if (!views.has(role)) views.set(role, { project: visibleProject(room.project, role) });
+      const view = views.get(role);
+      if (!deltas.has(peer.previous)) deltas.set(peer.previous, diffProject(peer.previous, view.project));
+      const operations = deltas.get(peer.previous);
+      const packet = { type: 'patch', revision: room.revision, through, operations };
+      if (!peer.compact || !operations.length || !operations.every(isPose)) {
+        packet.assets = view.assets ??= metadata(room, view.project);
+        packet.members = members;
+      }
+      send(peer, packet);
+      peer.previous = view.project;
     }
   }
   const server = createServer(async (req, res) => {
@@ -112,8 +150,7 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
           if (!assetReferences(visibleProject(room.project, m.role)).has(assetId)) throw error('Материал недоступен.', 403);
           const asset = room.assets[assetId]; if (!asset) throw error('ГМ ещё не передал материал.', 404);
           const path = join(room.path, 'blobs', asset.hash), info = await stat(path);
-          res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': info.size, 'Cache-Control': 'no-store' });
-          await pipeline(createReadStream(path), res); return;
+          await serveFile(req, res, path, info.size, 'application/octet-stream', /\.glb$/i.test(asset.name)); return;
         }
         if (action === 'assets' && assetId && req.method === 'POST') {
           if (m.role !== 'gm') throw error('Материалы загружает только ГМ.', 403);
@@ -153,8 +190,7 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
       if (!allowed || !target.startsWith(root + sep) || !['GET', 'HEAD'].includes(req.method)) throw error('Not found', 404);
       const info = await stat(target); if (!info.isFile()) throw error('Not found', 404);
       const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
-      res.writeHead(200, { 'Content-Type': mime[extname(target)] || 'application/octet-stream', 'Content-Length': info.size });
-      if (req.method === 'HEAD') res.end(); else await pipeline(createReadStream(target), res);
+      await serveFile(req, res, target, info.size, mime[extname(target)] || 'application/octet-stream', /\.(?:m?js|html|css|svg|json|wasm)$/i.test(target));
     } catch (e) { if (!res.headersSent && !res.destroyed) json(res, { error: e.message }, e.status || 400); else res.destroy(); }
   });
   server.requestTimeout = 120000;
@@ -177,23 +213,51 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
           const identity = member(room, data.token);
           if (room.peers.size >= 16 && ![...room.peers].some(p => p.member.id === identity.id)) throw error('Не более 16 соединений.');
           peer.member = identity; peer.room = room;
+          peer.compact = data.compact === true;
           // One connection per identity, so reload/reconnect cannot create conflicting writers.
           for (const old of room.peers) if (old.member.id === peer.member.id) old.ws.close(4002, 'Reconnected elsewhere');
           room.peers.add(peer); clearTimeout(timeout); peer.previous = visibleProject(room.project, peer.member.role);
-          send(peer, { type: 'snapshot', ...snapshot(room, peer.member) }); broadcast(room); return;
+          send(peer, { type: 'snapshot', motion: true, ...snapshot(room, peer.member) }); broadcast(room); return;
         }
         const room = peer.room;
+        if (!room.peers.has(peer) || ws.readyState !== 1) throw error('Соединение закрыто.');
+        if (data.type === 'avatar') {
+          const scene = room.project.scenes.find(s => s.id === room.project.activeId);
+          if (data.id !== null && (data.sceneId !== scene.id || scene.config.perspective !== 'game' ||
+              !isAvatar(scene.figures.find(f => f.id === data.id)) || taken(peer, data.id))) {
+            send(peer, { type: 'avatarDenied', id: data.id }); return;
+          }
+          if (peer.avatarId !== data.id) {
+            peer.avatarId = data.id;
+            const members = presence(room);
+            for (const other of room.peers) send(other, { type: 'members', members });
+          }
+          return;
+        }
+        if (data.type === 'motion') {
+          if (bytes.length > 1024) return;
+          if (peer.member.role !== 'gm' && taken(peer, data.id)) return;
+          const pose = visibleMotion(room.project, data, peer.member.role);
+          if (!pose) return;
+          pose.sequence = ++room.motionSequence;
+          for (const other of room.peers) {
+            if (other !== peer && other.ws.bufferedAmount < 65536) send(other, pose);
+          }
+          return;
+        }
         if (data.type !== 'operations' || !validId(data.id)) throw error('Неизвестное сообщение.');
-        if (!room.peers.has(peer)) throw error('Соединение закрыто.');
+        // A save already queued here must not overwrite a newer pose on screen.
+        const through = room.motionSequence;
         await serialize(room, async () => {
           if (!rooms.has(room.id)) throw error('Комната закрыта.');
           if (peer.member.receipts.includes(data.id)) { send(peer, { type: 'ack', id: data.id, revision: room.revision }); return; }
+          if (peer.member.role !== 'gm' && Array.isArray(data.operations) && data.operations.some(op => taken(peer, op?.id))) throw error('Аватар занят другим игроком.');
           const next = updateProject(room.project, data.operations, peer.member.role);
           const receipts = [...peer.member.receipts, data.id].slice(-128);
           await persist({ ...room, project: next, revision: room.revision + 1, members: room.members.map(m => m === peer.member ? { ...m, receipts } : m) });
           room.project = next; room.revision++; peer.member.receipts = receipts;
           // Ack precedes the canonical delta on this ordered WebSocket.
-          send(peer, { type: 'ack', id: data.id, revision: room.revision }); broadcast(room);
+          send(peer, { type: 'ack', id: data.id, revision: room.revision }); broadcast(room, through);
         });
       } catch (e) { send(peer, { type: 'error', id: data?.id, message: e.message }); if (!peer.member) ws.close(4001, 'Authentication failed'); }
     });

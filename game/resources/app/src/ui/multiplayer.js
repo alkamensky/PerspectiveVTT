@@ -5,9 +5,29 @@ import { getAsset } from '../storage.js';
 import { SESSION_KEY, OWNER_SESSION_KEY } from '../network/bootstrap.js';
 import { serverOrigin, invitationURL } from '../network/invitations.js';
 
+// The room accepts two uploads. Re-read active references whenever a slot
+// opens, so a scene change during a large upload cannot lose the next batch.
+export async function uploadSceneAssets(connection, uploaded, upload, reportError) {
+  const attempted = new Set();
+  async function worker() {
+    while (connection.connected) {
+      const refs = assetReferences(connection.canonical);
+      const available = new Set(connection.catalog.map(a => a.id));
+      const id = [...refs].find(ref => !attempted.has(ref) && !uploaded.has(ref) && !available.has(ref));
+      if (!id) return;
+      attempted.add(id);
+      try { await upload(id); if (connection.connected) uploaded.add(id); }
+      catch (error) {
+        if (connection.connected && assetReferences(connection.canonical).has(id)) reportError(error);
+      }
+    }
+  }
+  await Promise.all([worker(), worker()]);
+}
+
 export function installMultiplayer({ state, session, room, notify, persist, flush, refresh, refreshCameraBlock, extensions }) {
   const $ = id => document.getElementById(id);
-  let current = null, setup, uploading = false;
+  let current = null, setup, uploading = null;
   let manualURL = '';
   try {
     const savedManualURL = localStorage.getItem('hollowtable-public-url-v2') || '';
@@ -81,6 +101,8 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     setup = data; displayHosting();
   }
   function display(connection) {
+    state.occupiedAvatars = new Set(connection.members.filter(m => m.id !== session.playerId && m.avatarId).map(m => m.avatarId));
+    if (state.view.isGame) state.view.callbacks.onCameraState?.(state.view.cameraInfo());
     state.networkBlocked = !connection.connected; refreshCameraBlock();
     $('network-indicator').textContent = connection.message || 'Подключение…';
     $('save-status').textContent = connection.connected ? '● Сетевая партия' : '○ Нет связи с комнатой';
@@ -89,22 +111,19 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     if (session.role === 'gm' && !room) uploadMaterials();
   }
   async function uploadMaterials() {
-    if (!current?.connected || uploading || current.session.role !== 'gm' || room) return;
-    uploading = true;
+    if (!current?.connected || uploading === current || current.session.role !== 'gm' || room) return;
+    const connection = uploading = current;
+    let failure;
     try {
-      const refs = [...assetReferences(current.canonical)];
-      for (let i = 0; i < refs.length; i++) {
-        const id = refs[i]; if (uploaded.has(id) || current.catalog.some(a => a.id === id)) continue;
-        if (!assetReferences(current.canonical).has(id)) continue;
-        text(`Передача материалов: ${i + 1} / ${refs.length}…`);
+      await uploadSceneAssets(connection, uploaded, async id => {
         const asset = await getAsset(id); if (!asset) throw new Error('Файл отсутствует в библиотеке ГМа: ' + id);
-        const response = await fetch(`${current.base}/api/rooms/${current.id}/assets/${encodeURIComponent(id)}`, { method: 'POST', headers: { Authorization: `Bearer ${current.token}`, 'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify({ name: asset.name, kind: asset.kind })) }, body: asset.blob, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(120000) });
+        if (connection !== current || !assetReferences(connection.canonical).has(id)) throw new Error('Сцена сменилась.');
+        text(`Передача материалов · ${asset.name}…`);
+        const response = await fetch(`${connection.base}/api/rooms/${connection.id}/assets/${encodeURIComponent(id)}`, { method: 'POST', headers: { Authorization: `Bearer ${connection.token}`, 'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify({ name: asset.name, kind: asset.kind })) }, body: asset.blob, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(120000) });
         if (!response.ok) throw new Error((await response.json()).error || 'Ошибка передачи файла.');
-        uploaded.add(id);
-      }
-      text('Материалы текущей сцены переданы.');
-    } catch (e) { text(e.message); notify('Передача материалов: ' + e.message, true); }
-    finally { uploading = false; }
+      }, error => { failure = error; notify('Передача материалов: ' + error.message, true); });
+      if (current === connection && current.connected) text(failure?.message || 'Материалы текущей сцены переданы.');
+    } finally { if (uploading === connection) uploading = null; }
   }
   function attach(connection, credentials) {
     current?.dispose(); current = connection; uploaded.clear();
@@ -220,6 +239,7 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
   $('network-leave').onclick = () => {
     current?.dispose(); current = null; sessionStorage.removeItem(SESSION_KEY);
     if (room) { window.location.href = window.location.origin; return; }
+    state.occupiedAvatars = null;
     state.networkBlocked = false; state.roomSession = false; $('network-indicator').textContent = 'Локальная игра';
     $('network-create-form').hidden = false; $('network-connected').hidden = true; displayHosting(); block(); text('Ты вышел. Комната сохранена. Для подключения игроков PerspectiveVTT должен быть запущен у хоста.');
   };
@@ -234,5 +254,5 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     catch (e) { text(e.message); }
   };
   if (room) attach(room);
-  return { capture: () => current?.capture(), get connection() { return current; }, dispose: () => current?.dispose() };
+  return { capture: (...args) => current?.capture(...args), get connection() { return current; }, dispose: () => current?.dispose() };
 }

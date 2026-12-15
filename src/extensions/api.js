@@ -89,11 +89,12 @@ export function createExtensionAPI({ state, commands, session, persist, notify, 
       const config = { ...scene().config };
       if (args.config) {
         if (Object.keys(args.config).some(k => !['cols', 'rows', 'grid', 'snap', 'showGrid', 'perspective'].includes(k))) throw new Error('Неизвестный параметр поля.');
-        if ('perspective' in args.config && !['2d', '3d'].includes(args.config.perspective)) throw new Error('Неизвестный вид сцены.');
+        if ('perspective' in args.config && !['2d', '3d', 'game'].includes(args.config.perspective)) throw new Error('Неизвестный вид сцены.');
         for (const k of ['cols', 'rows']) if (k in args.config) { number(args.config[k], 2, 100); if (!Number.isInteger(args.config[k])) throw new Error('Размер поля должен быть целым.'); }
         if ('grid' in args.config && !['square', 'hex'].includes(args.config.grid)) throw new Error('Неизвестная сетка.');
         for (const k of ['snap', 'showGrid']) if (k in args.config && typeof args.config[k] !== 'boolean') throw new Error('Нужно логическое значение.');
         Object.assign(config, args.config);
+        if (config.perspective === 'game') { config.snap = false; config.showGrid = false; }
       }
       const name = 'name' in args ? string(args.name) : scene().name;
       state.uiBusy = true;

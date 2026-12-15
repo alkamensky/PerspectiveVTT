@@ -46,6 +46,8 @@ export function installUIEvents({
     $('help-backdrop').onclick = e => { if (e.target === $('help-backdrop')) showHelp(false); };
     $('camera-reset').onclick = resetCamera;
     $('camera-exit').onclick = returnToTable;
+    $('game-enter').onclick = () => { setPopover(false); setTool('select'); changeCameraMode('follow', $('game-avatar').value); };
+    $('game-flight').onclick = () => { setPopover(false); setTool('select'); changeCameraMode('cinematic'); };
     $('open-camera-menu').onclick = () => showCameraPanel($('camera-panel').hidden);
     $('close-camera-menu').onclick = () => showCameraPanel(false);
     document.querySelectorAll('[data-camera-mode]').forEach(button => button.onclick = () => changeCameraMode(button.dataset.cameraMode));
@@ -106,10 +108,14 @@ export function installUIEvents({
       if (state.view.handleKey(e, true)) { e.preventDefault(); return; }
       if (e.key === 'Escape') {
         if (!($('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden)) { showLibrary(false); showHelp(false); setPopover(false); showCameraPanel(false); return; }
-        if (state.view.cameraInfo().mode === 'follow') { e.preventDefault(); returnToTable(); return; }
+        if (state.view.cameraInfo().mode !== 'free') { e.preventDefault(); returnToTable(); return; }
         if (document.pointerLockElement === $('render-canvas')) { document.exitPointerLock(); return; }
         showLibrary(false); showHelp(false); setPopover(false); showCameraPanel(false); state.view.select(null);
         if (state.toolMode === 'measure') setTool('select');
+      }
+      if (state.view.isGame && state.view.cameraMode !== 'free') {
+        if (e.code === 'KeyF') returnToTable();
+        return;
       }
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'KeyZ' && $('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden) { e.preventDefault(); rotateSelected(-15); }
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'KeyC' && $('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden) { e.preventDefault(); rotateSelected(15); }

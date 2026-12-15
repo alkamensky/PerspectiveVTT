@@ -143,12 +143,17 @@
         <button type="submit" class="primary full">Применить</button>
       </form>
     </section>
+    <section id="game-controls" aria-label="Игровая сцена" hidden>
+      <select id="game-avatar" class="form-input" aria-label="Аватар"></select>
+      <button id="game-enter" class="primary">От первого лица</button>
+      <button id="game-flight" class="secondary">Облёт</button>
+    </section>
     <section id="camera-panel" class="camera-panel" aria-label="Управление камерой" hidden>
       <div class="popover-head"><div><small>КАМЕРА</small><strong>Режим наблюдения</strong></div><button id="close-camera-menu" class="plain-icon" title="Закрыть">×</button></div>
       <div class="camera-panel-inner">
         <div class="camera-mode-buttons" data-only-3d>
           <button class="camera-mode" data-camera-mode="free"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#camera"></use></svg><strong>Обзор</strong></button>
-          <button class="camera-mode" data-camera-mode="follow"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#pawn"></use></svg><strong>За фигуркой</strong></button>
+          <button class="camera-mode" data-camera-mode="follow"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#pawn"></use></svg><strong id="follow-mode-title">За фигуркой</strong></button>
         </div>
         <label class="field-label" data-only-3d>За какой фигуркой закрепиться?
           <select id="camera-target" class="form-input"></select>

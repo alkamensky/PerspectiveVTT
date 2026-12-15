@@ -36,7 +36,9 @@ export function createLibraryBrowser({ state, activateAsset, libraryAction, show
       art.type = 'button'; art.className = `library-card-art category-${state.libraryCategory}`;
       bindAssetDrag(art, descriptor);
       art.title = `${name} — перетащи на стол или открой двойным нажатием`;
-      const format = item.isCharacter ? [item.tokenAssetId ? '2D' : '', item.modelAssetId ? '3D' : ''].filter(Boolean).join(' · ') : scene ? `${item.config.perspective === '2d' ? '2D' : '3D'} · ${gridLabel(item.config.grid)}` : image || item.mediaType === 'image' ? '2D' : item.sourceFormat || 'GLB';
+      const format = item.isCharacter ? [item.tokenAssetId ? '2D' : '', item.modelAssetId ? '3D' : ''].filter(Boolean).join(' · ') :
+        scene && item.config.perspective === 'game' ? 'Игровая сцена' :
+        scene ? `${item.config.perspective === '2d' ? '2D' : '3D'} · ${gridLabel(item.config.grid)}` : image || item.mediaType === 'image' ? '2D' : item.sourceFormat || 'GLB';
       art.innerHTML = `<span class="asset-format">${html(format)}</span><span class="library-card-symbol">${scene ? '▧' : image ? '▰' : '◈'}</span>`;
       art.onclick = () => { for (const child of grid.children) child.classList.remove('is-selected'); card.classList.add('is-selected'); };
       const useAsset = async () => { await activateAsset(descriptor); closeLibrary(); };
