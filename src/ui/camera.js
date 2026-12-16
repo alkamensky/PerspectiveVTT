@@ -1,13 +1,27 @@
 import { $ } from './dom.js';
 import { isAvatar } from '../core/project.js';
 
+export function updateFollowButton(state, fig, info = state.view.cameraInfo()) {
+  const button = $('handle-follow');
+  const game = info.perspective === 'game';
+  const following = !!fig && info.mode === 'follow' && info.followId === fig.id;
+  const occupied = game && state.occupiedAvatars?.has(fig?.id);
+  button.hidden = !fig || info.perspective === '2d' || fig.kind === 'map-tile';
+  button.disabled = !fig || !!occupied || (game && !isAvatar(fig));
+  button.title = following ? 'Открепить камеру' : occupied ? 'Аватар занят другим игроком'
+    : game && button.disabled ? 'Нужна видимая незаблокированная 3D-фигурка'
+    : game ? 'От первого лица' : 'Закрепить камеру за фигуркой';
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-pressed', String(following));
+}
+
 export function createCameraUI({ state, notify, refreshCameraBlock, selectedRecord, setPopover }) {
 
   function showCameraPanel(open) {
     $('camera-panel').hidden = !open;
     $('open-camera-menu').classList.toggle('active', open);
     $('open-camera-menu').setAttribute('aria-expanded', String(open));
-    if (open) { $('object-popover').hidden = true; renderCameraControls(); }
+    if (open) { setPopover(false); renderCameraControls(); }
     refreshCameraBlock();
   }
 
@@ -17,11 +31,9 @@ export function createCameraUI({ state, notify, refreshCameraBlock, selectedReco
     const game = info.perspective === 'game', flying = info.mode === 'cinematic';
     $('app').dataset.gameCamera = game && info.mode !== 'free' ? 'active' : '';
     $('game-controls').hidden = !game || info.mode !== 'free';
-    $('selected-follow').textContent = game ? 'От первого лица' : 'За фигуркой';
-    $('selected-follow').title = game ? 'Управлять аватаром' : 'Перейти к камере за спиной фигурки';
+    updateFollowButton(state, selectedRecord(), info);
     $('follow-mode-title').textContent = game ? 'От первого лица' : 'За фигуркой';
     $('camera-follow-action').textContent = game ? 'Управлять аватаром' : 'Закрепиться за фигуркой';
-    $('object-follow').textContent = game ? 'От первого лица' : '◉ Закрепить камеру за фигуркой';
     if (info.perspective === '2d') {
       $('camera-mode-hud').hidden = true;
       $('camera-explainer').textContent = 'ЛКМ перемещает токен. ЛКМ по пустому месту, ПКМ или зажатое колёсико сдвигают карту. Колесо приближает к курсору. WASD и стрелки перемещают обзор.';
@@ -101,12 +113,10 @@ export function createCameraUI({ state, notify, refreshCameraBlock, selectedReco
   function followSelected() {
     const fig = selectedRecord();
     if (!fig) { notify('Сначала выбери фигурку.', true); return; }
-    if (state.view.isGame) { setPopover(false); changeCameraMode('follow', fig.id); return; }
-    if (!state.view.setCameraMode('follow', fig.id)) return;
+    const info = state.view.cameraInfo();
+    if (info.mode === 'follow' && info.followId === fig.id) { returnToTable(); return; }
     setPopover(false);
-    showCameraPanel(false);
-    renderCameraControls();
-    notify('Камера за фигуркой: WASD — движение, удерживай ПКМ для поворота.');
+    changeCameraMode('follow', fig.id);
   }
   return { showCameraPanel, renderCameraControls, returnToTable, resetCamera, changeCameraMode, followSelected };
 }

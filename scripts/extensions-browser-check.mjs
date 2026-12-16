@@ -42,6 +42,7 @@ try {
     await target.locator('#open-extensions').click();
   }
   async function openExtension(target = page) {
+    await target.locator('#extension-launchers button').first().waitFor({ state: 'attached' });
     if (!await target.locator('#extensions-dropdown').isVisible()) await target.locator('#extensions-toggle').click();
     await target.locator('#extension-launchers button').first().click();
   }
@@ -67,9 +68,12 @@ try {
     await HT.storage.set('figure', { hp: 23, initiative: 9 }, id);
     await HT.storage.set('gm', { secret: 'GM only' });
   }, id);
-  await page.locator('#selected-name').filter({ hasText: 'Из расширения' }).waitFor();
+  await page.locator('#selected-name').filter({ hasText: 'Из расширения' }).waitFor({ state: 'attached' });
   await frame.getByText('Из расширения', { exact: true }).waitFor();
+  // The initiative example relies on the table's selection indicator now.
+  await frame.evaluate(id => HT.overlays.set([{ id: 'turn', shape: 'ring', figureId: id, color: '#ffc080' }]), id);
   await page.waitForFunction(() => window.BABYLON.EngineStore.Instances.flatMap(e => e.scenes).some(s => s.getMeshByName('extension:org.hollowtable.initiative:turn')));
+  await frame.evaluate(() => HT.overlays.clear());
   const pane = page.locator('.extension-pane'); const beforeMove = await pane.boundingBox();
   await page.mouse.move(beforeMove.x + 70, beforeMove.y + 20); await page.mouse.down();
   await page.mouse.move(beforeMove.x + 250, beforeMove.y + 60, { steps: 8 }); await page.mouse.up();
@@ -82,7 +86,8 @@ try {
     return scenes.some(s => Math.abs((s.getTransformNodeByName(`figure:${id}`)?.rotation.y || 0) - Math.PI / 3) < .001);
   }, id);
   await page.locator('.extension-pane-head button').click();
-  await page.locator('#open-properties').click();
+  await page.locator('#selected-edit').click();
+  await page.locator('#figure-precision summary').click();
   await page.locator('#object-name').fill('Из интерфейса');
   await page.locator('#object-name').dispatchEvent('change');
   await page.locator('#close-properties').click();
@@ -115,7 +120,7 @@ try {
   const player = await browser.newPage();
   await player.route('**/src/app.js', route => route.fulfill({ contentType: 'text/javascript', body: "import { startApplication } from './application.js'; await startApplication({session:{role:'player',playerId:'p1'}});" }));
   await player.goto(appURL);
-  await player.locator('#extensions-toggle').waitFor();
+  await player.locator('#extension-launchers button').first().waitFor({ state: 'attached' });
   assert.equal(await player.locator('#extension-launchers button').count(), 1);
   assert.equal(await player.locator('.extension-pane iframe').count(), 1);
   await openExtension(player);
@@ -130,6 +135,7 @@ try {
   assert.equal(await playerFrame.evaluate(async () => { try { await HT.storage.get('gm'); return false; } catch { return true; } }), true);
   assert.equal(await playerFrame.evaluate(async () => { try { return !!parent.document.body; } catch { return false; } }), false);
   assert.equal(await playerFrame.evaluate(async () => { try { return (await fetch('http://127.0.0.1:5201/api/library/project')).ok; } catch { return false; } }), false);
+  await player.locator('.extension-pane-head button').click();
   await openManager(player);
   assert.equal(await player.locator('#extension-install-form').isVisible(), false);
   assert.deepEqual(errors, []);

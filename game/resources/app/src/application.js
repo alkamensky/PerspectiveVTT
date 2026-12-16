@@ -136,6 +136,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     canTransform: id => identity.role === 'gm' || (!state.occupiedAvatars?.has(id) && commands.figure(id)?.kind !== 'map-tile'),
     onTransform: (id, patch) => commands.updateFigure(id, patch),
     onSelect: () => { selectionUI.renderSelection(); extensions?.selectionChanged(); },
+    onModelReady: selectionUI.refreshClips,
     onSelectionProjection: selectionUI.drawSelectionControls,
     onLabelsProjection: selectionUI.drawWorldLabels,
     onMoveEnd: () => feedback.persist(),
@@ -209,7 +210,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     refresh: () => { sceneController.renderSceneLabels(); if (!(document.activeElement instanceof HTMLInputElement)) selectionUI.renderSelection(); if (identity.role === 'gm') libraryUI.renderShelf(); },
     refreshCameraBlock: panels.refreshCameraBlock, extensions: () => extensions,
   });
-  state.view.dispose = () => { state.packages.dispose(); scenePicker.dispose(); multiplayer.dispose(); extensions.dispose(); disposeView(); };
+  state.view.dispose = () => { state.packages.dispose(); scenePicker.dispose(); selectionUI.dispose(); multiplayer.dispose(); extensions.dispose(); disposeView(); };
   tools.setTool('select');
   if (state.active.config.perspective !== 'package' && !sessionStorage.getItem('hollowtable-0.5-welcome')) {
     sessionStorage.setItem('hollowtable-0.5-welcome', '1');

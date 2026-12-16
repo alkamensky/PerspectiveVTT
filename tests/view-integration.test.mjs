@@ -161,6 +161,9 @@ test('hidden models remain ghosted and selectable for GM; locked follow movement
     const figure=commands.addFigure({...makeFigure('stock','Ghost',{x:1.5,y:0,z:1.5}),visible:false,locked:true,label:'Secret'});
     await view.addItem(figure);const entry=view.entries.get(figure.id);assert.equal(entry.root.isEnabled(),true);
     assert.ok(entry.visual.getChildMeshes().every(m=>m.visibility===.3));
+    view.updateItem({...figure, placementPreview:true});
+    assert.equal(entry.root.isEnabled(),false);
+    view.updateItem(figure);
     view.select(figure.id);assert.equal(view.selectedId,figure.id);assert.equal(entry.record.label,'Secret');
     view.setCameraMode('follow',figure.id);view.handleKey({code:'KeyW'},true);view.tickCamera(.2);view.handleKey({code:'KeyW'},false);
     assert.deepEqual(figure.position,{x:1.5,y:0,z:1.5});
@@ -460,6 +463,11 @@ test('GLB clones retain independent animations after a sibling is removed', asyn
     assert.equal(view.playAnimation(first.id, view.animationNames(first.id)[0]), true);
     view.removeItem(first.id);
     assert.equal(view.playAnimation(second.id, view.animationNames(second.id)[0]), true);
+    b.animations[1].name = b.animations[0].name;
+    assert.equal(view.playAnimation(second.id, 1), true);
+    assert.equal(b.animations[0].isPlaying, false);
+    assert.equal(b.animations[1].isPlaying, true);
+    assert.equal(view.playAnimation(second.id, 2), false);
     assert.equal(view.entries.get(second.id).root.isDisposed(), false);
     await view.setMap('demo');
     assert.ok(view.board.mapEntry);

@@ -185,6 +185,7 @@ export class ModelView {
       if (!entry.isMapTile) this.addRing(entry);
       // Network updates may have arrived while this model was loading.
       this.updateItem(entry.record);
+      if (this.host.selectedId === record.id) this.host.callbacks.onModelReady?.();
     } catch (error) {
       if (this.entries.get(record.id) !== entry) return;
       this.removeItem(record.id);
@@ -321,7 +322,7 @@ export class ModelView {
       B.Animation.CreateAndStartAnimation(`spin-${id}`, entry.root, 'rotation.y', 45, 45, from, from + 2 * Math.PI, B.Animation.ANIMATIONLOOPMODE_CONSTANT);
       return true;
     }
-    const group = entry.animations.find(anim => anim.name === name);
+    const group = Number.isInteger(name) ? entry.animations[name] : entry.animations.find(anim => anim.name === name);
     if (!group) return false;
     for (const anim of entry.animations) anim.stop();
     group.start(false);

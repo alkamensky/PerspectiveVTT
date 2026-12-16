@@ -1,10 +1,10 @@
 import { $ } from './dom.js';
-import { installSelectionHandles } from './selectionHandles.js';
+import { createClipMenu, installSelectionHandles } from './selectionHandles.js';
 import { overlayPositions } from '../overlayMath.js';
 import { normalizeBase } from '../core/bases.js';
 import { normalizeModelSize } from '../core/modelSize.js';
 import { tileDimensions, tileBounds, mainMapBounds } from '../core/mapTiles.js';
-import { isAvatar } from '../core/project.js';
+import { updateFollowButton } from './camera.js';
 
 export function createSelectionUI({
   state,
@@ -16,20 +16,19 @@ export function createSelectionUI({
   showCameraPanel,
   openBaseEditor,
 }) {
-  const HANDLE_IDS = {turn:"handle-turn",left:"handle-scale-left",right:"handle-scale-right",visible:"handle-visible",lock:"handle-lock",text:"handle-text",scaleLabel:"handle-scale-label"};
+  const HANDLE_IDS = { turn:'handle-turn', left:'handle-scale-left', right:'handle-scale-right', actions:'figure-actions', scaleLabel:'handle-scale-label' };
+  const clips = createClipMenu({ state, selectedRecord, notify, refreshCameraBlock });
   function selectedRecord() { return state.active?.figures.find(f => f.id === state.view?.selectedId) || null; }
+  function refreshClips() { clips.update(selectedRecord()); }
 
   function renderSelection() {
     const fig = selectedRecord();
     const app = document.getElementById?.('app'); if (app) app.dataset.selectionKind = fig?.kind || '';
-    $('selected-pill').hidden = !fig;
-    $('open-properties').disabled = !fig;
-    $('open-properties').title = fig ? 'Параметры выбранного объекта' : 'Сначала выбери фигурку на поле';
-    $('object-follow').disabled = $('selected-follow').disabled = !fig || (state.view?.isGame && (!isAvatar(fig) || state.occupiedAvatars?.has(fig.id)));
+    clips.update(fig);
     if (state.view?.isGame || ($('camera-panel') && !$('camera-panel').hidden)) renderCameraControls();
-    if (!fig) { $('selection-controls').hidden = true; $('object-popover').hidden = true; refreshCameraBlock(); return; }
+    else if (state.view) updateFollowButton(state, fig);
+    if (!fig) { $('selection-controls').hidden = true; setPopover(false); return; }
     $('selected-name').textContent = fig.name;
-    $('popover-title').textContent = fig.name;
     $('object-name').value = fig.name;
     $('object-scale').value = fig.scale;
     if (fig.kind === 'map-tile') {
@@ -42,22 +41,24 @@ export function createSelectionUI({
     $('object-model-size').value = size?.value || Number((state.view.entries.get(fig.id)?.bodySize?.height || 1.55).toFixed(2));
     $('object-rotation').value = Math.round((fig.rotation || 0) * 100) / 100;
     $('object-elevation').value = fig.elevation;
-    $('object-visible').value = String(fig.visible !== false);
     $('object-base-enabled').checked = !!fig.base?.enabled;
-    const options = state.view.animationNames(fig.id);
-    const select = $('object-animations');
-    const oldChoice = select.value;
-    select.replaceChildren();
-    for (const name of options) select.add(new Option(name, name));
-    if (!options.length) select.add(new Option('Анимаций нет', ''));
-    if (options.includes(oldChoice)) select.value = oldChoice;
-    $('play-animation').disabled = !options.length;
   }
 
   function setPopover(open) {
     if (open && !selectedRecord()) { notify('Сначала выбери фигурку на поле.'); return; }
-    $('object-popover').hidden = !open;
-    if (open) { showCameraPanel(false); renderSelection(); }
+    const menu = $('object-popover');
+    $('selected-edit').setAttribute('aria-expanded', String(open));
+    menu.hidden = !open;
+    if (open) {
+      clips.close();
+      showCameraPanel(false);
+      renderSelection();
+      $('figure-precision').open = !!state.view.is2d;
+      const x = parseFloat($('figure-actions').style.left) || window.innerWidth / 2;
+      const desired = x + (x < window.innerWidth / 2 ? 116 : -116 - menu.offsetWidth);
+      menu.style.left = `clamp(8px, ${desired}px, 100vw - ${menu.offsetWidth + 8}px)`;
+      $('close-properties').focus?.();
+    }
     refreshCameraBlock();
   }
 
@@ -82,18 +83,25 @@ export function createSelectionUI({
     const layer = $('selection-controls');
     if (!state.view || !bounds || !selectedRecord() || state.view.pointerLocked || !['select','maps'].includes(state.toolMode) || state.gridModal || state.textModal || !$('asset-add-backdrop').hidden || !$('base-editor-backdrop').hidden
         || !($('library-backdrop').hidden && $('help-backdrop').hidden && $('object-popover').hidden && $('camera-panel').hidden)) {
+      clips.close();
       layer.hidden = true;
       return;
     }
     const rect = $('viewport').getBoundingClientRect();
     const obstruction = state.shelfOpen ? 150 : 60;
     const layout = overlayPositions(bounds, rect.width, rect.height, obstruction);
-    if (!layout) { layer.hidden = true; return; }
+    if (!layout) { clips.close(); layer.hidden = true; return; }
     layer.hidden = false;
     for (const [key, id] of Object.entries(HANDLE_IDS)) {
       const element = $(id), point = layout[key];
       element.style.left = `${Math.round(point.x)}px`;
       element.style.top = `${Math.round(point.y)}px`;
+    }
+    if (!$('figure-clips').hidden) {
+      const below = rect.height - obstruction - layout.actions.y - 32;
+      const above = layout.actions.y - 96;
+      $('figure-clips').classList.toggle('above', below < 160 && above > below);
+      $('figure-clips').style.maxHeight = Math.max(48, below < 160 ? Math.max(below, above) : below) + 'px';
     }
     $('handle-scale-label').hidden = !state.handleReadout;
     $('handle-scale-label').textContent = state.handleReadout || '';
@@ -152,9 +160,9 @@ export function createSelectionUI({
       if (!node) {node=document.createElement('span');node.className='object-label';layer.appendChild(node);labelNodes.set(item.id,node);}
       if (node.textContent!==item.text) node.textContent=item.text;
       const selected = item.id === state.view.selectedId && !$('selection-controls').hidden;
-      const y = selected ? Math.max(item.y, (parseFloat($('handle-text').style.top)||item.y)+24) : item.y;
+      const y = selected ? Math.max(item.y, (parseFloat($('figure-actions').style.top)||item.y)+26) : item.y;
       node.style.left=`${item.x}px`;node.style.top=`${y}px`;node.style.opacity=item.ghost?'.35':'1';
     }
   }
-  return { selectedRecord, renderSelection, setPopover, rotateSelected, changeSelectedScale, drawSelectionControls, drawWorldLabels, installFigureHandles, updateSelected };
+  return { dispose: clips.dispose, selectedRecord, refreshClips, renderSelection, setPopover, rotateSelected, changeSelectedScale, drawSelectionControls, drawWorldLabels, installFigureHandles, updateSelected };
 }

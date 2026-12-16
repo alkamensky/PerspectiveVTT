@@ -64,12 +64,10 @@ export function installUIEvents({
       showCameraPanel(false);
       state.view.requestMouseLock();
     };
-    $('selected-follow').onclick = followSelected;
-    $('object-follow').onclick = followSelected;
+    $('handle-follow').onclick = followSelected;
     document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
     $('toggle-grid').onclick = () => { commands.updateConfig({ showGrid: !(state.active.config.showGrid !== false) }); state.view.setGridVisible(state.active.config.showGrid); renderSceneLabels(); persist(); };
     $('toggle-snap').onclick = () => { commands.updateConfig({ snap: !(state.active.config.snap !== false) }); state.view.config.snap = state.active.config.snap; renderSceneLabels(); persist(); };
-    $('open-properties').onclick = () => setPopover($('object-popover').hidden);
     $('selected-edit').onclick = () => setPopover(true);
     $('close-properties').onclick = () => setPopover(false);
     $('selected-dismiss').onclick = () => state.view.select(null);
@@ -77,8 +75,6 @@ export function installUIEvents({
     $('object-scale').onchange = e => updateSelected('scale', Math.min(20, Math.max(0.1, Number(e.target.value) || 1)));
     $('object-rotation').onchange = e => updateSelected('rotation', Number(e.target.value) || 0);
     $('object-elevation').onchange = e => updateSelected('elevation', Number(e.target.value) || 0);
-    $('object-visible').onchange = e => updateSelected('visible', e.target.value === 'true');
-    $('play-animation').onclick = () => { if (!state.view.playAnimation(state.view.selectedId, $('object-animations').value)) notify('Анимация не найдена.', true); };
     $('duplicate-item').onclick = duplicateSelected;
     $('delete-item').onclick = deleteSelected;
     for (const [inputId, kind] of [['figure-input','figure'],['prop-input','prop'],['texture-input','image'],['map-input','map']]) {
@@ -102,7 +98,7 @@ export function installUIEvents({
     window.addEventListener('dragend', () => { $('drop-target').hidden = true; });
     installRuler();
     window.addEventListener('keydown', e => {
-      if (e.defaultPrevented || state.textModal || state.gridModal || state.sceneMenu || state.extensionMenu) return;
+      if (e.defaultPrevented || state.clipMenu || state.textModal || state.gridModal || state.sceneMenu || state.extensionMenu) return;
       if (state.extensionModal || state.networkModal || state.networkBlocked || state.networkLoading) return;
       if (!$('base-editor-backdrop').hidden) return;
       if (!$('asset-add-backdrop').hidden) { if (e.key === 'Escape') { e.preventDefault(); closeAdd(); } return; }

@@ -1,5 +1,53 @@
 import { $ } from './dom.js';
+import { createDisclosure } from './disclosure.js';
 import { dragRotation, dragScale } from '../core/detents.js';
+
+export function createClipMenu({ state, selectedRecord, notify, refreshCameraBlock }) {
+  const trigger = $('handle-animation'), list = $('figure-clips');
+  let owner = null, names = [];
+  const menu = createDisclosure({
+    id: 'clips', root: $('clip-picker'), trigger, panel: list,
+    onOpen: () => list.children[0]?.focus?.({ preventScroll: true }),
+    onChange: open => { state.clipMenu = open; refreshCameraBlock(); },
+  });
+  function close() { if (!list.hidden) menu.close(); }
+  function play(id, index) {
+    menu.close(true);
+    if (id !== selectedRecord()?.id || !state.view.playAnimation(id, index)) notify('Анимация недоступна.', true);
+  }
+  function update(fig) {
+    const clips = fig && !state.view.is2d ? state.view.animationNames(fig.id) : [];
+    if (owner === fig?.id && names.length === clips.length && names.every((name, i) => name === clips[i])) return;
+    close();
+    owner = fig?.id;
+    names = clips;
+    trigger.hidden = !clips.length;
+    list.replaceChildren();
+    const labels = clips.map((name, i) => {
+      // Babylon prefixes cloned animation groups with the instance ID.
+      const label = name.startsWith(fig.id + ':') ? name.slice(fig.id.length + 1) : name;
+      return label.trim() || 'Анимация ' + (i + 1);
+    });
+    trigger.title = labels.length === 1 ? 'Запустить «' + labels[0] + '»' : 'Анимации';
+    trigger.setAttribute('aria-label', trigger.title);
+    const seen = new Map();
+    labels.forEach((label, index) => {
+      const button = document.createElement('button');
+      const n = (seen.get(label) || 0) + 1;
+      seen.set(label, n);
+      button.textContent = button.title = n === 1 ? label : label + ' (' + n + ')';
+      button.onclick = () => play(fig.id, index);
+      list.append(button);
+    });
+  }
+  trigger.onclick = () => {
+    update(selectedRecord());
+    if (!names.length) return;
+    if (names.length === 1) play(owner, 0);
+    else menu.toggle();
+  };
+  return { update, close, dispose: menu.dispose };
+}
 
 export function installSelectionHandles({ state, commands, selectedRecord, renderSelection, changeSelectedScale, persist, refreshCameraBlock }) {
   let drag = null, textId = null;

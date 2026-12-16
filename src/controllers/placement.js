@@ -21,7 +21,7 @@ export function createPlacement({ state, commands, persist, notify, activateAsse
 
   function show(session) {
     if (!session.record || !session.loaded) return;
-    state.view.updateItem({ ...session.record, position: session.point || session.record.position, visible: !!session.point });
+    state.view.updateItem({ ...session.record, position: session.point || session.record.position, visible: !!session.point, placementPreview: true });
   }
 
   function prepare(session) {
@@ -30,7 +30,7 @@ export function createPlacement({ state, commands, persist, notify, activateAsse
       try {
         if (session.record.kind === 'map-tile') session.record.mapSize = await mapSizeForAsset(session.record.assetId, state.active.config);
         if (current !== session || state.active?.id !== session.sceneId) return;
-        await state.view.addItem({ ...session.record, visible: false });
+        await state.view.addItem({ ...session.record, visible: false, placementPreview: true });
         session.loaded = true;
         if (current !== session || session.sceneId !== state.active?.id) state.view.removeItem(session.record.id);
         else show(session);

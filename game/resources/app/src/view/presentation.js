@@ -1,5 +1,5 @@
 export function applyPresentation(entry, record, host) {
-  const hidden = record.visible === false, ghost = hidden && host.callbacks?.role === 'gm';
+  const hidden = record.visible === false, ghost = hidden && !record.placementPreview && host.callbacks?.role === 'gm';
   const firstPerson = host.isGame && host.camera.followTargetId === record.id;
   entry.root.setEnabled(!firstPerson && (!hidden || ghost) && (!entry.isMapTile || host.is2d));
   for (const mesh of entry.root.getChildMeshes()) mesh.visibility = ghost ? .3 : 1;
