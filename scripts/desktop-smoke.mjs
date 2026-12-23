@@ -57,11 +57,10 @@ try {
   const setup = await (await fetch(base + '/api/multiplayer/setup')).json();
   assert.ok(setup.url);
   await page.waitForFunction(() => !!document.getElementById('open-extensions').onclick);
-  await page.locator('#extensions-toggle').click();
   await page.locator('#open-extensions').click();
   const saved = page.waitForResponse(response => response.url().endsWith('/api/library/project') &&
     response.request().method() === 'PUT' && response.request().postDataJSON().extensions?.length === 1);
-  await page.getByRole('button', { name: 'Подключить «Архив» для всех' }).click();
+  await page.getByRole('switch', { name: 'Архив', checked: false }).click();
   await page.locator('#close-extensions').click();
   assert.ok((await saved).ok());
   await page.locator('.archive-dock [aria-label="Снимок поля"]').click();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateManifest, webURL } from '../src/extensions/manifest.js';
+import { localModulePath, validateManifest, webURL } from '../src/extensions/manifest.js';
 import { canLoad, requirePermission, jsonData } from '../src/extensions/policy.js';
 import { createExtensionAPI } from '../src/extensions/api.js';
 import { createCommands } from '../src/core/commands.js';
@@ -24,6 +24,14 @@ test('manifest resolves static hosting URLs and rejects executable URLs, foreign
   assert.equal(webURL('http://localhost:5198/manifest.json'), 'http://localhost:5198/manifest.json');
   for (const url of ['javascript:alert(1)', 'data:text/html,a', 'file:///C:/x', 'http://example.com/x', 'https://user:pass@test.com/x']) assert.throws(() => webURL(url));
   for (const patch of [{ apiVersion: 2 }, { audience: 'admin' }, { permissions: ['filesystem'] }, { id: '__proto__' }, { entry: 'https://other.com/app' }]) assert.throws(() => manifest(patch));
+});
+test('local SDK modules load through the player room while external entries keep their host', () => {
+  const path = '/examples/extensions/initiative/index.html?v=1#panel';
+  for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+    assert.equal(localModulePath('http://' + host + ':5173' + path), path);
+  }
+  assert.equal(localModulePath('https://example.org' + path), null);
+  assert.equal(localModulePath('http://127.0.0.1:8080/index.html'), null);
 });
 test('GM-only extensions and revoked grants are enforced independently of button visibility', () => {
   const f = fixture('player');

@@ -37,8 +37,8 @@ async function launch(name) {
   return context;
 }
 async function manager() {
-  await click('#extensions-toggle');
   await click('#open-extensions');
+  await page.getByRole('switch', { name: 'Инициатива и HP' }).waitFor();
 }
 async function joinRoom() {
   player = await launch('player'); page = player.pages()[0];
@@ -88,11 +88,17 @@ try {
   await page.waitForFunction(() => !!document.getElementById('open-extensions').onclick);
   await page.waitForFunction(() => !document.querySelector('#toast').classList.contains('show'));
   assert.equal(await page.locator(folder).count(), 0);
+  await click('#extensions-toggle');
+  await wait('#extensions-empty');
+  await snap('00-empty');
   await manager();
+  assert.equal(await page.getByRole('switch', { checked: false }).count(), 2);
   await snap('01-install');
   const saved = page.waitForResponse(response => response.url().endsWith('/api/library/project') &&
     response.request().method() === 'PUT' && response.request().postDataJSON().extensions?.length === 1);
-  await page.getByRole('button', { name: 'Подключить «Архив» для всех' }).click();
+  await page.getByRole('switch', { name: 'Архив' }).click();
+  await page.getByRole('switch', { name: 'Архив', checked: true }).waitFor();
+  await snap('01-enabled');
   await click('#close-extensions'); await wait(folder);
   assert.ok((await saved).ok());
   assert.equal((await (await fetch(server.url + '/api/library/project')).json()).extensions?.length, 1);
@@ -100,6 +106,11 @@ try {
   await wait(folder);
   await joinRoom();
   await snap('02-player');
+  assert.equal(await page.locator('#open-extensions').isVisible(), false);
+  await click('#extensions-toggle');
+  await page.locator('#extension-launchers [aria-label="Архив"]').click();
+  await wait('.archive-window .empty');
+  await page.keyboard.press('Escape');
   await click(shot);
   await wait('[data-mode=select] canvas');
   await snap('02-start');
@@ -171,14 +182,13 @@ try {
   await snap('08-imported');
   await page.keyboard.press('Escape');
   await manager();
-  const row = page.locator('.extension-row').filter({ hasText: 'Архив' });
-  await row.getByText('Отключить', { exact: true }).click();
+  await page.getByRole('switch', { name: 'Архив', checked: true }).click();
   assert.equal(await page.locator(folder).count(), 0);
   await click('#close-extensions');
   await snap('09-disabled');
   await page.keyboard.press('Control+Shift+s');
   assert.equal(await page.locator('.archive-window').count(), 0);
-  await manager(); await row.getByText('Включить', { exact: true }).click();
+  await manager(); await page.getByRole('switch', { name: 'Архив', checked: false }).click();
   await click('#close-extensions'); await click(folder); await wait('.archive-window nav button');
   await page.setViewportSize({ width: 680, height: 540 });
   await snap('09-compact');

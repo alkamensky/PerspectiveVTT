@@ -1,6 +1,14 @@
 import { bundled, bundledManifest } from './bundled.js';
 
 export const API_VERSION = 1;
+// Local module URLs can carry the GM's loopback address and a temporary
+// room port. Resolve these packages on the server that served this client.
+export function localModulePath(value) {
+  const url = new URL(value);
+  if (!url.pathname.startsWith('/examples/extensions/')) return null;
+  if (url.origin !== globalThis.location?.origin && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return null;
+  return url.pathname + url.search + url.hash;
+}
 const ICONS = ['puzzle', 'initiative', 'dice', 'heart', 'music', 'book', 'measure'];
 export const PERMISSIONS = Object.freeze({
   'scene.read': 'Читать сцену и видимые миниатюры',

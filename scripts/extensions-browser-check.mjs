@@ -44,20 +44,24 @@ try {
       await page.screenshot({ path: fileURLToPath(new URL('artifacts/extensions-dropdown.png', root)) });
     }
     await target.locator('#open-extensions').click();
+    await target.getByRole('switch', { name: 'Архив' }).waitFor();
   }
   async function openExtension(target = page) {
     if (!await target.locator('#extensions-dropdown').isVisible()) await target.locator('#extensions-toggle').click();
     await target.locator('#extension-launchers button').first().click();
   }
-  async function install(url) {
+  async function install(url, name) {
     await openManager();
+    await page.locator('#extension-source summary').click();
     await page.locator('#extension-url').fill(url);
     await page.locator('#extension-install-form [type=submit]').click();
-    await page.getByRole('button', { name: 'Подключить с выбранными разрешениями' }).click();
-    await page.getByText('Подключено. Открой расширение из списка.').waitFor();
+    await page.getByRole('button', { name: 'Добавить с выбранными разрешениями' }).click();
+    await page.getByText('Модуль добавлен.').waitFor();
+    await page.getByRole('switch', { name, checked: false }).click();
+    await page.getByRole('switch', { name, checked: true }).waitFor();
     await page.locator('#close-extensions').click();
   }
-  await install(remoteURL + '/manifest.json');
+  await install(remoteURL + '/manifest.json', manifest.name);
   await openExtension();
   const frame = page.frames().find(f => f.url() === remoteURL + '/index.html');
   assert.ok(frame);
@@ -76,7 +80,7 @@ try {
   // The initiative example clears its old selection ring. Exercise the SDK
   // overlay explicitly, alongside a locally installed module.
   await openManager();
-  await page.getByRole('button', { name: 'Подключить «Архив» для всех' }).click();
+  await page.getByRole('switch', { name: 'Архив' }).click();
   await page.locator('#close-extensions').click();
   await page.locator('.archive-dock [aria-label="Архив"]').click();
   await page.locator('.archive-window .empty').waitFor();
@@ -112,15 +116,14 @@ try {
   await restored.locator('#figures article').first().waitFor();
   assert.equal((await restored.evaluate(id => HT.storage.get('figure', id), id)).hp, 23);
   await page.locator('.extension-pane-head button').click();
-  await install(remoteURL + '/gm/manifest.json');
+  await install(remoteURL + '/gm/manifest.json', gmManifest.name);
   await saved(p => p.extensions?.length === 3);
   await openManager();
   await mkdir(new URL('artifacts/', root), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL('artifacts/extensions-manager.png', root)) });
-  const row = page.locator('.extension-row').filter({ hasText: 'Инициатива и HP' });
-  await row.getByRole('button', { name: 'Отключить', exact: true }).click();
+  await page.getByRole('switch', { name: 'Инициатива и HP', checked: true }).click();
   assert.equal(await page.locator('.extension-pane iframe').count(), 1);
-  await row.getByRole('button', { name: 'Включить', exact: true }).click();
+  await page.getByRole('switch', { name: 'Инициатива и HP', checked: false }).click();
   assert.equal(await page.locator('.extension-pane iframe').count(), 2);
   await page.locator('#close-extensions').click();
   await saved(p => p.extensions?.every(r => r.enabled));
@@ -144,7 +147,9 @@ try {
   assert.equal(await playerFrame.evaluate(async () => { try { await HT.storage.get('gm'); return false; } catch { return true; } }), true);
   assert.equal(await playerFrame.evaluate(async () => { try { return !!parent.document.body; } catch { return false; } }), false);
   assert.equal(await playerFrame.evaluate(async () => { try { return (await fetch('http://127.0.0.1:5201/api/library/project')).ok; } catch { return false; } }), false);
-  await openManager(player);
+  assert.equal(await player.locator('#open-extensions').isVisible(), false);
+  await player.locator('#open-extensions').evaluate(button => button.click());
+  assert.equal(await player.locator('#extensions-backdrop').isVisible(), false);
   assert.equal(await player.locator('#extension-install-form').isVisible(), false);
   assert.deepEqual(errors, []);
   console.log('Extension browser checks passed: cross-origin manifest/SDK, isolated iframe, scene/view events, actions, persistence, disable/re-enable, GM-only audience, shared visible figures and protected GM capabilities.');
