@@ -1,4 +1,5 @@
 import { createExtensionHost } from '../extensions/host.js';
+import { bundled, bundledManifest } from '../extensions/bundled.js';
 import { fetchManifest, validateManifest, PERMISSIONS } from '../extensions/manifest.js';
 import { canLoad } from '../extensions/policy.js';
 import { listAssets } from '../storage.js';
@@ -15,7 +16,8 @@ export function installExtensions({ state, commands, session, persist, notify, r
   let proposal = null, loading = false;
   function element(tag, text, className) { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; return node; }
   function button(title, handler) { const b = element('button', title, 'secondary'); b.type = 'button'; b.onclick = () => Promise.resolve().then(handler).catch(error => notify(error.message, true)); return b; }
-  function blocked() { state.extensionModal = !manager.hidden; refreshCameraBlock(); }
+  const modals = new Set();
+  function blocked() { state.extensionModal = !manager.hidden || modals.size > 0; refreshCameraBlock(); }
   const tooltip = $('extension-tooltip');
   let tooltipOwner = null;
   function hideTooltip() { tooltip.hidden = true; tooltipOwner?.removeAttribute('aria-describedby'); tooltipOwner = null; }
@@ -37,7 +39,7 @@ export function installExtensions({ state, commands, session, persist, notify, r
   const host = createExtensionHost({ state, commands, session, persist, notify, refresh, openScene, listAssets, overlays,
     onStop: id => overlays.clear(id),
     onActions(record, actions) { actionSets.set(record.manifest.id, actions); renderActions(); },
-    onResize(record, width, height) { const pane = panes.get(record.manifest.id); if (pane) { pane.style.width = `${width}px`; pane.style.height = `${height}px`; } },
+    onResize(record, width, height) { const pane = panes.get(record.manifest.id)?.element; if (pane) { pane.style.width = `${width}px`; pane.style.height = `${height}px`; } },
   });
   function renderActions() {
     const target = $('extension-actions'); target.replaceChildren();
@@ -51,12 +53,36 @@ export function installExtensions({ state, commands, session, persist, notify, r
     target.hidden = !target.children.length;
   }
   function removePane(id) { host.stop(id); panes.get(id)?.remove(); panes.delete(id); signatures.delete(id); actionSets.delete(id); renderActions(); }
+  function mountBundled(id) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    function setModal(open) {
+      if (open && !signal.aborted) modals.add(id);
+      else modals.delete(id);
+      blocked();
+    }
+    const ready = bundled.get(id).load().then(module => {
+      if (!signal.aborted) return module.activate({ canvas: state.view.canvas, signal, setModal, notify });
+    }).catch(error => {
+      if (!signal.aborted) { removePane(id); notify('Модуль не запущен. ' + error.message, true); }
+    });
+    panes.set(id, {
+      open: async () => (await ready)?.open(),
+      remove() { controller.abort(); setModal(false); },
+    });
+  }
+  function open(record) {
+    if (!panes.has(record.manifest.id)) mount(record);
+    menu.close(); manager.hidden = true; blocked();
+    return panes.get(record.manifest.id)?.open();
+  }
   function mount(record) {
     if (!record.enabled || !canLoad(record.manifest, session)) return;
     const normalized = validateManifest(record.manifest, record.manifest.manifestUrl);
     if (!Array.isArray(record.grants) || record.grants.some(p => !normalized.permissions.includes(p))) throw new Error('Некорректные разрешения сохранённого расширения.');
     record.manifest = normalized;
     signatures.set(record.manifest.id, JSON.stringify(record));
+    if (bundled.has(normalized.id)) return mountBundled(normalized.id);
     const pane = element('section', '', 'extension-pane'); pane.hidden = true;
     const head = element('div', '', 'extension-pane-head'); head.append(element('strong', record.manifest.name), button('×', () => { pane.hidden = true; state.view.canvas.focus(); }));
     let drag = null;
@@ -72,17 +98,14 @@ export function installExtensions({ state, commands, session, persist, notify, r
     });
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) head.addEventListener(event, () => { drag = null; });
     pane.style.left = `${16 + panes.size % 8 * 22}px`; pane.style.top = `${164 + panes.size % 8 * 12}px`;
-    pane.append(head); $('extension-panels').append(pane); panes.set(record.manifest.id, pane);
+    pane.append(head); $('extension-panels').append(pane);
+    panes.set(record.manifest.id, { element: pane, open() { pane.hidden = false; }, remove() { pane.remove(); } });
     host.mount(record, pane);
   }
   function launchers() {
     const toolbar = $('extension-launchers'); toolbar.replaceChildren(); hideTooltip();
     for (const record of host.records()) if (record.enabled && canLoad(record.manifest, session)) {
-      const launcher = button('', () => {
-        if (!panes.has(record.manifest.id)) mount(record);
-        const pane = panes.get(record.manifest.id);
-        if (pane) { menu.close(); pane.hidden = false; }
-      });
+      const launcher = button('', () => open(record));
       launcher.className = 'extension-icon'; launcher.setAttribute('role', 'menuitem'); launcher.dataset.extensionId = record.manifest.id;
       const icon = record.manifest.icon || (record.manifest.id === 'org.hollowtable.initiative' ? 'initiative' : 'puzzle');
       launcher.innerHTML = hudIcon(icon); tooltipFor(launcher, record.manifest.name); toolbar.append(launcher);
@@ -94,16 +117,26 @@ export function installExtensions({ state, commands, session, persist, notify, r
   function render() {
     list.replaceChildren();
     const records = host.records().filter(r => canLoad(r.manifest, session));
-    if (!records.length) list.append(element('p', 'Расширений пока нет. Добавь ссылку на manifest.json или попробуй встроенный пример.'));
+    if (session.role === 'gm') for (const [id, module] of bundled) {
+      if (records.some(record => record.manifest.id === id)) continue;
+      const row = element('article', '', 'extension-row');
+      row.append(element('strong', module.name + ' · Встроенный модуль'), element('p', module.description),
+        button('Подключить «' + module.name + '» для всех', () => {
+          const record = host.install(bundledManifest(id), []);
+          mount(record); render();
+        }));
+      list.append(row);
+    }
     for (const record of records) {
       const row = element('article', '', 'extension-row');
       row.append(element('strong', `${record.manifest.name} · ${record.manifest.version}`), element('p', record.manifest.description), element('small', `${record.manifest.audience === 'gm' ? 'Только ГМ' : 'Для всех'} · ${record.enabled ? 'Включено' : 'Отключено'}`));
       const controls = element('div', '', 'extension-row-controls');
-      if (record.enabled) controls.append(button('Открыть', () => { if (!panes.has(record.manifest.id)) mount(record); panes.get(record.manifest.id).hidden = false; manager.hidden = true; blocked(); }));
-      if (session.role === 'gm') controls.append(
-        button(record.enabled ? 'Отключить' : 'Включить', () => { removePane(record.manifest.id); host.enable(record.manifest.id, !record.enabled); if (record.enabled) mount(record); render(); }),
-        button('Проверить обновление', () => inspect(record.manifest.manifestUrl)),
-        button('Удалить', () => { removePane(record.manifest.id); host.remove(record.manifest.id); render(); }));
+      if (record.enabled) controls.append(button('Открыть', () => open(record)));
+      if (session.role === 'gm') {
+        controls.append(button(record.enabled ? 'Отключить' : 'Включить', () => { removePane(record.manifest.id); host.enable(record.manifest.id, !record.enabled); if (record.enabled) mount(record); render(); }));
+        if (!bundled.has(record.manifest.id)) controls.append(button('Проверить обновление', () => inspect(record.manifest.manifestUrl)));
+        controls.append(button('Удалить', () => { removePane(record.manifest.id); host.remove(record.manifest.id); render(); }));
+      }
       row.append(controls); list.append(row);
     }
     $('extension-install-form').hidden = session.role !== 'gm'; launchers();

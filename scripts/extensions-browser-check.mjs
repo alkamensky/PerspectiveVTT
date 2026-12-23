@@ -39,6 +39,10 @@ try {
   await page.locator('#active-title').filter({ hasText: 'Первая экспедиция' }).waitFor();
   async function openManager(target = page) {
     if (!await target.locator('#extensions-dropdown').isVisible()) await target.locator('#extensions-toggle').click();
+    if (target === page && await page.locator('.extension-pane:visible').count()) {
+      await mkdir(new URL('artifacts/', root), { recursive: true });
+      await page.screenshot({ path: fileURLToPath(new URL('artifacts/extensions-dropdown.png', root)) });
+    }
     await target.locator('#open-extensions').click();
   }
   async function openExtension(target = page) {
@@ -69,7 +73,17 @@ try {
   }, id);
   await page.locator('#selected-name').filter({ hasText: 'Из расширения' }).waitFor();
   await frame.getByText('Из расширения', { exact: true }).waitFor();
+  // The initiative example clears its old selection ring. Exercise the SDK
+  // overlay explicitly, alongside a locally installed module.
+  await openManager();
+  await page.getByRole('button', { name: 'Подключить «Архив» для всех' }).click();
+  await page.locator('#close-extensions').click();
+  await page.locator('.archive-dock [aria-label="Архив"]').click();
+  await page.locator('.archive-window .empty').waitFor();
+  await page.keyboard.press('Escape');
+  await frame.evaluate(figureId => HT.overlays.set([{ id: 'turn', shape: 'ring', figureId, radius: .8, color: '#55aaff', opacity: .7 }]), id);
   await page.waitForFunction(() => window.BABYLON.EngineStore.Instances.flatMap(e => e.scenes).some(s => s.getMeshByName('extension:org.hollowtable.initiative:turn')));
+  await frame.evaluate(() => HT.overlays.clear());
   const pane = page.locator('.extension-pane'); const beforeMove = await pane.boundingBox();
   await page.mouse.move(beforeMove.x + 70, beforeMove.y + 20); await page.mouse.down();
   await page.mouse.move(beforeMove.x + 250, beforeMove.y + 60, { steps: 8 }); await page.mouse.up();
@@ -90,16 +104,16 @@ try {
   await frame.getByText('Из интерфейса', { exact: true }).waitFor();
   const denied = await frame.evaluate(async () => { try { await HT.scene.update({ name: 'Denied' }); return false; } catch (e) { return e.message.includes('Нет разрешения'); } });
   assert.equal(denied, true);
-  await saved(p => p.extensions?.length === 1 && p.scenes[0].figures[0].extensionData?.['org.hollowtable.initiative']?.hp === 23 && p.scenes[0].figures[0].rotation === 60);
+  await saved(p => p.extensions?.length === 2 && p.scenes[0].figures[0].extensionData?.['org.hollowtable.initiative']?.hp === 23 && p.scenes[0].figures[0].rotation === 60);
   await page.reload();
-  await page.locator('#extensions-toggle').waitFor();
+  await page.waitForFunction(() => !!document.getElementById('open-extensions').onclick);
   await openExtension();
   const restored = page.frames().find(f => f.url() === remoteURL + '/index.html');
   await restored.locator('#figures article').first().waitFor();
   assert.equal((await restored.evaluate(id => HT.storage.get('figure', id), id)).hp, 23);
   await page.locator('.extension-pane-head button').click();
   await install(remoteURL + '/gm/manifest.json');
-  await saved(p => p.extensions?.length === 2);
+  await saved(p => p.extensions?.length === 3);
   await openManager();
   await mkdir(new URL('artifacts/', root), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL('artifacts/extensions-manager.png', root)) });
@@ -115,8 +129,8 @@ try {
   const player = await browser.newPage();
   await player.route('**/src/app.js', route => route.fulfill({ contentType: 'text/javascript', body: "import { startApplication } from './application.js'; await startApplication({session:{role:'player',playerId:'p1'}});" }));
   await player.goto(appURL);
-  await player.locator('#extensions-toggle').waitFor();
-  assert.equal(await player.locator('#extension-launchers button').count(), 1);
+  await player.waitForFunction(() => !!document.getElementById('open-extensions').onclick);
+  assert.equal(await player.locator('#extension-launchers button').count(), 2);
   assert.equal(await player.locator('.extension-pane iframe').count(), 1);
   await openExtension(player);
   const playerFrame = player.frames().find(f => f.url() === remoteURL + '/index.html');

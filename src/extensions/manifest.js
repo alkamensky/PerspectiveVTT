@@ -1,3 +1,5 @@
+import { bundled, bundledManifest } from './bundled.js';
+
 export const API_VERSION = 1;
 const ICONS = ['puzzle', 'initiative', 'dice', 'heart', 'music', 'book', 'measure'];
 export const PERMISSIONS = Object.freeze({
@@ -20,6 +22,11 @@ export function webURL(value, base) {
 export function validateManifest(value, source) {
   if (!value || value.manifestVersion !== 1 || value.apiVersion !== API_VERSION) throw new Error('Неподдерживаемая версия манифеста или API.');
   if (typeof value.id !== 'string' || !/^[a-z0-9][a-z0-9.-]{2,79}$/.test(value.id) || ['constructor', 'prototype', '__proto__'].includes(value.id)) throw new Error('Некорректный ID расширения.');
+  if (bundled.has(value.id)) {
+    const local = bundledManifest(value.id);
+    if (source !== local.manifestUrl || value.entry !== local.entry) throw new Error('Этот ID зарезервирован для встроенного модуля.');
+    return local;
+  }
   const text = (key, limit, required = false) => {
     const v = value[key];
     if ((required && !v) || (v !== undefined && (typeof v !== 'string' || v.length > limit))) throw new Error(`Некорректное поле ${key}.`);
