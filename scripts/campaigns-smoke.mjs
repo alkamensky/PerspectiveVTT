@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { _electron, chromium } from 'playwright';
+import { createServer } from 'node:http';
 import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeScene } from '../src/core/project.js';
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
+await mkdir(join(root, 'artifacts'), { recursive: true });
 const temporary = await mkdtemp(join(root, 'artifacts', 'campaigns-smoke-'));
 const profile = join(temporary, 'profile'), assets = join(temporary, 'legacy');
 await mkdir(profile); await mkdir(assets);
@@ -60,7 +62,34 @@ async function exit() {
   await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.isVisible()).close());
   await closed; desktop = null;
 }
+const notes = createServer((request, response) => {
+  response.setHeader('Access-Control-Allow-Origin', '*');
+  if (request.url === '/manifest.json') {
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ manifestVersion: 1, apiVersion: 1, id: 'test.notes', version: '1', name: 'Заметки',
+      description: 'Не показывать на плитке', icon: 'book', audience: 'gm', entry: 'index.html', permissions: ['scene.read', 'camera'] }));
+  } else {
+    response.setHeader('Content-Type', 'text/html');
+    response.end('<p>Notes</p>');
+  }
+});
+const toggle = (page, name, checked) => page.getByRole('switch', { name, checked, exact: true });
+async function settings(page) {
+  await page.locator('#open-extensions').click();
+  await page.locator('#extensions-list[aria-busy]').waitFor({ state: 'detached' });
+  await toggle(page, 'Инициатива и HP').waitFor();
+  await page.locator('#toast.show').waitFor({ state: 'hidden' });
+  await page.mouse.move(10, 10);
+}
+async function snapshot(page, name) {
+  assert.deepEqual(await page.locator('.module-switch').allTextContents(), ['Архив', 'Инициатива и HP', 'Заметки']);
+  const tiles = await page.locator('.module-tile').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
+  assert.equal(new Set(tiles).size, 1);
+  await page.mouse.move(10, 10);
+  await page.screenshot({ path: join(root, 'artifacts', name + '.png') });
+}
 try {
+  await new Promise(resolve => notes.listen(0, '127.0.0.1', resolve));
   await launch();
   assert.equal(await menu.locator('.campaign-row').count(), 1);
   assert.equal(await menu.locator('.campaign-last-opened').textContent(), 'Ещё не открывали');
@@ -74,6 +103,19 @@ try {
   await home(old);
   let table = await create('Граница Ориона', 'Lancer');
   assert.equal(await table.locator('#active-title').textContent(), 'Первая сцена');
+  await settings(table);
+  assert.equal(await table.getByRole('switch', { checked: false }).count(), 2);
+  await table.locator('#extension-source summary').click();
+  await table.locator('#extension-url').fill('http://127.0.0.1:' + notes.address().port + '/manifest.json');
+  await table.locator('#extension-install-form [type=submit]').click();
+  await table.locator('.extension-permission input').last().uncheck();
+  await table.getByRole('button', { name: 'Добавить с выбранными разрешениями' }).click();
+  await toggle(table, 'Заметки', false).waitFor();
+  await toggle(table, 'Архив', false).click();
+  await toggle(table, 'Заметки', false).click();
+  await toggle(table, 'Заметки', true).waitFor();
+  await snapshot(table, 'catalog-first');
+  await table.locator('#close-extensions').click();
   await table.evaluate(() => localStorage.setItem('campaign-isolation-check', 'Lancer'));
   await table.locator('#dock-library').click();
   await table.locator('[data-library-category=scenes]').click();
@@ -85,9 +127,20 @@ try {
   await home(table);
   table = await create('Пепельный берег', 'Mörk Borg');
   assert.equal(await table.locator('#active-title').textContent(), 'Первая сцена');
+  await settings(table);
+  assert.equal(await table.getByRole('switch', { checked: false }).count(), 3);
+  assert.equal(await table.locator('.extension-pane iframe, .archive-dock').count(), 0);
+  await snapshot(table, 'catalog-new');
+  await toggle(table, 'Инициатива и HP', false).click();
+  await toggle(table, 'Заметки', false).click();
+  await toggle(table, 'Заметки', true).waitFor();
+  await snapshot(table, 'catalog-second');
+  await table.locator('#close-extensions').click();
   assert.equal(await table.evaluate(() => localStorage.getItem('campaign-isolation-check')), null);
   const setup = await (await fetch('http://127.0.0.1:5196/api/multiplayer/setup')).json();
   const project = await (await fetch('http://127.0.0.1:5196/api/library/project')).json();
+  assert.deepEqual(project.extensions.find(r => r.manifest.id === 'test.notes').grants, ['scene.read']);
+  assert.equal(project.extensions.some(r => r.manifest.id === 'org.perspectivevtt.archive'), false);
   const created = await fetch(setup.url + '/api/rooms', { method: 'POST', headers: { Authorization: 'Bearer ' + setup.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Mork room', project }) });
   assert.equal(created.status, 201);
   const owner = await created.json();
@@ -112,6 +165,12 @@ try {
   await launch();
   assert.equal(await menu.locator('.campaign-row').count(), 4);
   table = await open('Граница Ориона');
+  await settings(table);
+  await toggle(table, 'Архив', true).waitFor();
+  await toggle(table, 'Инициатива и HP', false).waitFor();
+  await toggle(table, 'Заметки', true).waitFor();
+  await snapshot(table, 'catalog-return');
+  await table.locator('#close-extensions').click();
   assert.equal(await table.locator('#active-title').textContent(), 'Ангар Lancer');
   assert.equal(await table.evaluate(() => localStorage.getItem('campaign-isolation-check')), 'Lancer');
   await home(table);
@@ -146,4 +205,8 @@ try {
   assert.deepEqual(errors, []);
   console.log('Campaign smoke passed: main menu, legacy library, create/edit, optional system labels, scenes and profile isolation, browser player, save before menu, restart.');
   console.log('Test data: ' + temporary);
-} finally { await browser?.close(); await desktop?.close(); }
+} finally {
+  notes.close();
+  await browser?.close();
+  if (desktop) await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.isVisible())?.close()).catch(() => {});
+}

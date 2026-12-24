@@ -45,6 +45,7 @@ try {
     }
     await target.locator('#open-extensions').click();
     await target.getByRole('switch', { name: 'Архив' }).waitFor();
+    await target.locator('#extensions-list[aria-busy]').waitFor({ state: 'detached' });
   }
   async function openExtension(target = page) {
     if (!await target.locator('#extensions-dropdown').isVisible()) await target.locator('#extensions-toggle').click();

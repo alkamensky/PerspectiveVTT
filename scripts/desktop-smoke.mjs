@@ -58,6 +58,7 @@ try {
   assert.ok(setup.url);
   await page.waitForFunction(() => !!document.getElementById('open-extensions').onclick);
   await page.locator('#open-extensions').click();
+  await page.getByRole('switch', { name: 'Инициатива и HP' }).waitFor();
   const saved = page.waitForResponse(response => response.url().endsWith('/api/library/project') &&
     response.request().method() === 'PUT' && response.request().postDataJSON().extensions?.length === 1);
   await page.getByRole('switch', { name: 'Архив', checked: false }).click();

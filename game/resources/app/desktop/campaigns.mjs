@@ -5,6 +5,7 @@ import { FolderLibrary } from '../src/storage/folder.js';
 import { NodeDirectory } from '../server/directory.mjs';
 import { openDefaultLibrary } from '../server/library.mjs';
 import { makeScene, DEFAULT_CONFIG } from '../src/core/project.js';
+import { catalogEntry } from '../src/extensions/manifest.js';
 
 const validId = id => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 const samePath = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
@@ -58,6 +59,45 @@ export class CampaignStore {
     await writeFile(temporary, JSON.stringify({ version: 1, campaigns: records }, null, 2), { flag: 'wx' });
     await rename(temporary, this.file);
     this.records = records;
+  }
+  // All campaign windows use separate browser partitions. Store only reviewed
+  // web packages next to the GM's campaign index, outside every game project.
+  modules(change) {
+    return this.mutate(async () => {
+      const file = join(this.directory, 'modules.json');
+      let data = { version: 1, packages: [], migrated: [] };
+      try {
+        data = JSON.parse(await readFile(file, 'utf8'));
+        if (data?.version !== 1 || !Array.isArray(data.packages) || !Array.isArray(data.migrated)) throw new Error('Повреждён каталог модулей.');
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      const packages = new Map(data.packages.map(catalogEntry).map(item => [item.manifest.id, item]));
+      const migrated = new Set(data.migrated);
+      // Include earlier installations even when the first campaign opened
+      // after upgrading is a new one. Retry unavailable libraries next time.
+      for (const record of this.records) {
+        if (migrated.has(record.id)) continue;
+        let project;
+        try { project = await projectAt(record.libraryPath); } catch { continue; }
+        for (const item of Array.isArray(project.extensions) ? project.extensions : []) {
+          let entry;
+          try { entry = catalogEntry(item); } catch { continue; }
+          if (!packages.has(entry.manifest.id)) packages.set(entry.manifest.id, entry);
+        }
+        migrated.add(record.id);
+      }
+      if (change?.put) {
+        const entry = catalogEntry(change.put), previous = packages.get(entry.manifest.id);
+        if (previous && previous.manifest.manifestUrl !== entry.manifest.manifestUrl) throw new Error('Этот ID уже занят модулем из другого источника.');
+        packages.set(entry.manifest.id, entry);
+      } else if (change?.remove) packages.delete(change.remove);
+      const entries = [...packages.values()];
+      if (change || migrated.size !== data.migrated.length) {
+        const temporary = join(this.directory, 'modules-' + randomUUID() + '.tmp');
+        await writeFile(temporary, JSON.stringify({ version: 1, packages: entries, migrated: [...migrated] }), { flag: 'wx' });
+        await rename(temporary, file);
+      }
+      return entries;
+    });
   }
   get(id) {
     const record = this.records.find(record => record.id === id);

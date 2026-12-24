@@ -67,16 +67,18 @@ try {
   await page.screenshot({ path: join(root, 'artifacts', 'perspective-vtt-compact-hud.png') });
   await extensionMenu(page);
   assert.equal(await page.locator('#extension-launchers button').count(), 2);
-  assert.ok((await page.locator('#extension-launchers button').allTextContents()).every(text => !text.trim()));
+  assert.deepEqual(await page.locator('#extension-launchers button').allTextContents(), ['Инициатива и HP', 'Заметки ведущего']);
   const initiative = page.locator(`#extension-launchers [data-extension-id="${manifest.id}"]`);
   await initiative.hover();
-  await page.locator('#extension-tooltip').filter({ hasText: 'Инициатива и HP' }).waitFor();
+  assert.equal(await initiative.textContent(), 'Инициатива и HP');
   await page.screenshot({ path: join(root, 'artifacts', 'perspective-vtt-extension-menu.png') });
   await page.locator('#active-scene-button').click();
   assert.equal(await page.locator('#extensions-dropdown').isVisible(), false, 'Only one HUD menu stays open');
   await page.locator('#active-scene-button').click();
   await page.locator('#extensions-toggle').focus(); await page.keyboard.press('ArrowDown');
   assert.equal(await initiative.evaluate(node => node === document.activeElement), true);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#extension-launchers button:focus').textContent(), 'Заметки ведущего');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#extensions-toggle').evaluate(node => node === document.activeElement), true);
   assert.equal(await page.locator('#extension-tooltip').isVisible(), false);
@@ -90,8 +92,10 @@ try {
   await pane.locator('.extension-pane-head button').click();
   await page.locator('#open-extensions').click();
   await page.getByRole('switch', { name: 'Архив', checked: false }).waitFor();
-  assert.equal(await page.locator('.extension-row').count(), 3);
-  assert.equal(await page.locator('.module-type[data-audience=gm]').count(), 1);
+  await page.locator('#extensions-list[aria-busy]').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.module-tile').count(), 3);
+  assert.equal(await page.locator('.module-tile[data-audience=gm]').count(), 1);
+  assert.deepEqual(await page.locator('.module-switch').allTextContents(), ['Архив', 'Инициатива и HP', 'Заметки ведущего']);
   await page.locator('#toast.show').waitFor({ state: 'hidden' });
   await page.screenshot({ path: join(root, 'artifacts', 'modules-settings.png') });
   await page.locator('#close-extensions').click();
@@ -160,7 +164,7 @@ try {
   await closed; desktop = null;
   await assert.rejects(fetch(base + '/api/library/status'));
   assert.deepEqual(errors, []);
-  console.log('Compact HUD passed: icon-only selectors, scene switching, camera blocking, Escape/focus, tooltips, extension settings and persistence, manager, player permissions.');
+  console.log('Compact HUD passed: named tiles, scene switching, camera blocking, keyboard navigation, campaign switches, persistence and player permissions.');
   console.log('Test data: ' + temporary);
 } finally {
   await browser?.close();

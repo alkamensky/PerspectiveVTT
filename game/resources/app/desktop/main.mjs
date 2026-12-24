@@ -44,6 +44,9 @@ handle('campaigns:update', (id, input) => store.update(id, input));
 handle('campaigns:open', id => openCampaign(id));
 handle('campaigns:home', () => returnToMenu(), false);
 handle('campaigns:import', () => importCampaign());
+handle('modules:list', () => store.modules(), false);
+handle('modules:put', entry => store.modules({ put: entry }), false);
+handle('modules:remove', id => store.modules({ remove: id }), false);
 
 async function saveSettings(next) {
   await writeFile(settingsFile + '.tmp', JSON.stringify(next, null, 2));

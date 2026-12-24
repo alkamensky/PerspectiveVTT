@@ -51,6 +51,14 @@ export function validateManifest(value, source) {
     description: text('description', 500), author: text('author', 120), audience: value.audience,
     permissions: [...new Set(permissions)], entry, manifestUrl };
 }
+// A catalog entry is a package and its approved permissions. Keep campaign
+// switches, SDK storage and personal notes out of the GM catalog.
+export function catalogEntry(record) {
+  const manifest = validateManifest(record?.manifest, record?.manifest?.manifestUrl);
+  if (bundled.has(manifest.id) || localModulePath(manifest.manifestUrl)) throw new Error('Локальные модули уже доступны в каталоге.');
+  if (!Array.isArray(record.grants) || record.grants.some(p => !manifest.permissions.includes(p))) throw new Error('Некорректные разрешения модуля.');
+  return { manifest, grants: [...new Set(record.grants)] };
+}
 export async function fetchManifest(source) {
   const url = webURL(source);
   const response = await fetch(url, { mode: 'cors', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(10000) });
