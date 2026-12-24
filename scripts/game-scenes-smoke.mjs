@@ -23,6 +23,21 @@ await library.folder.saveProject({ version: 1, activeId: table.id, scenes: [tabl
 const service = await createLocalServer({ root, env: { PORT: '0', ROOM_PORT: '0', ROOM_HOST: '127.0.0.1',
   HOLLOWTABLE_ASSETS: assets, HOLLOWTABLE_ROOMS: join(temp, 'rooms'), HOLLOWTABLE_EXTERNAL_CHECK: '0' } });
 const gate = Promise.withResolvers(), commit = Promise.withResolvers(), errors = [];
+const archive = process.argv.includes('--archive');
+async function checkCameraShot(name) {
+  const mode = await player.locator('#camera-mode-name').textContent();
+  await player.keyboard.press('Control+Shift+s');
+  const frame = player.locator('.archive-window[open][data-mode=select] canvas');
+  await frame.waitFor({ timeout: 5000 });
+  assert.ok(await frame.evaluate(canvas => {
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    return new Set(new Uint32Array(data.buffer)).size > 100;
+  }));
+  await shot(player, name);
+  await player.keyboard.press('Escape');
+  await frame.waitFor({ state: 'hidden' });
+  assert.equal(await player.locator('#camera-mode-name').textContent(), mode);
+}
 let browser, gm, player, downloads = 0;
 async function shot(page, name) {
   await page.evaluate(async () => {
@@ -79,6 +94,13 @@ try {
   await gm.goto(service.url);
   await gm.waitForFunction(name => document.querySelector('#active-title').textContent === name || !document.querySelector('#fatal-error').hidden, table.name);
   assert.equal(await gm.locator('#fatal-error').textContent(), '');
+  if (archive) {
+    await gm.locator('#extensions-toggle').click();
+    await gm.locator('#open-extensions').click();
+    await gm.getByRole('switch', { name: 'Архив' }).click();
+    await gm.locator('#close-extensions').click();
+    await gm.locator('.archive-folder').waitFor();
+  }
   await gm.locator('#open-network').click(); await gm.locator('#network-create').click();
   await gm.locator('#network-connected').waitFor();
   const credentials = await gm.evaluate(() => JSON.parse(sessionStorage.getItem('hollowtable-room-session-v1')));
@@ -147,6 +169,7 @@ try {
     await player.waitForFunction(({ id, z }) => Math.abs(window.testScene().getTransformNodeByName('figure:' + id).position.z - z) < .05, { id, z });
   }
   await shot(player, '06-flight');
+  if (archive) await checkCameraShot('06-archive-flight');
   await player.keyboard.press('Escape');
   await player.locator('#camera-reset').click();
   await shot(player, '07-choose');
@@ -158,6 +181,7 @@ try {
   await gm.waitForFunction(({ avatar, z }) => window.testScene().getTransformNodeByName('figure:' + avatar).position.z > z + .35, { avatar, z: start[2] });
   await player.keyboard.up('w');
   await shot(player, '08-walk');
+  if (archive) await checkCameraShot('08-archive-walk');
   const end = await position(player, avatar);
   await gm.waitForFunction(({ avatar, z }) => Math.abs(window.testScene().getTransformNodeByName('figure:' + avatar).position.z - z) < .001, { avatar, z: end[2] });
   await player.keyboard.press('Escape');

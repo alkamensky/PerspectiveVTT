@@ -1268,7 +1268,7 @@
   "resources/app/examples/extensions/initiative/_headers": "ace652702beff0a14b272af90f27d11139583969d3895e6a22add277996a5c4f",
   "resources/app/sdk/scene-kit.zip": "809bf95c238b812a8f3d924ca19d62602c765939ae98731b924e3c6ce69c168d",
   "resources/app/src/scenes/archive.js": "a70e85f2ac07505f6ebb3fb975e131bfdf1678dc485dec544115d8e8d39ad597",
-  "resources/app/src/scenes/runtime.js": "3def04d05c17b87318e6cac4ff0f68e445f0fa464e024bb0bea048b808812efc",
+  "resources/app/src/scenes/runtime.js": "97c761c54248906f295e01db66cf6a328a942474b1fd7f6a6d75900b79987298",
   "resources/app/src/network/model-delivery.js": "cccc893f60631f054c54d921ee54d2bfc6f57b3e9fff7de41310f98e29194c98",
   "resources/app/src/network/model-worker.js": "fe7e9d372224d67869e3ef712832b5992f371e0a3dcfa78e25d8e63e1d8740f0"
 }

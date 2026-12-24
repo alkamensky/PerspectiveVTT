@@ -32,6 +32,8 @@
 
 Шаблон находится в [examples/scene-kit](examples/scene-kit/README.md). Для проверки выполни `npm ci --prefix examples/scene-kit`, `npm run build --prefix examples/scene-kit`, затем `node scripts/package-scenes-smoke.mjs`. Сценарий использует Electron, Edge и два готовых ZIP из dist на изолированных данных. Переменная `DESKTOP_EXECUTABLE` позволяет проверить сборку из game.
 
+При совместной проверке с модулем «Архив» запусти `node scripts/package-scenes-smoke.mjs --archive` и `node scripts/game-scenes-smoke.mjs --archive`. Первый сценарий проверяет снимки игр из ZIP на стороне ведущего и игрока, аннотации, возврат управления и отключение модуля. Второй проверяет облёт и вид от первого лица.
+
 После правок шаблона выполни `node scripts/pack-scene-kit.mjs`. Команда обновляет скачиваемый из игры файл `sdk/scene-kit.zip`. Его соответствие исходникам проверяет `npm run check`.
 
 ## Меню фигурки

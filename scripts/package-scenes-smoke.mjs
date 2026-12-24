@@ -32,6 +32,63 @@ const shot = async (page, name) => {
   await page.screenshot({ path: join(out, name + '.jpg'), quality: 90, mask: [page.locator('#library-storage-name:visible')], maskColor: '#222332' });
 };
 const waitCount = (page, n) => stage(page).locator('#count').filter({ hasText: n + ' / 3' }).waitFor({ timeout: 15000 });
+const archive = process.argv.includes('--archive');
+async function setArchive(enabled) {
+  await gm.locator('#extensions-toggle').click();
+  await gm.locator('#open-extensions').click();
+  await gm.getByRole('switch', { name: 'Архив', checked: !enabled }).click();
+  await gm.getByRole('switch', { name: 'Архив', checked: enabled }).waitFor();
+  await gm.locator('#close-extensions').click();
+  await gm.locator('.archive-folder').waitFor({ state: enabled ? 'visible' : 'detached' });
+}
+async function snapshot(page, name, shortcut) {
+  const modal = page.locator('.archive-window[open]');
+  const frame = page.locator('.archive-window[open][data-mode=select] canvas');
+  await shot(page, name + '-1-game');
+  if (shortcut) {
+    await stage(page).locator('canvas').click({ position: { x: 175, y: 210 } });
+    await page.keyboard.press('Control+Shift+s');
+  } else await page.locator('.archive-dock [aria-label="Снимок поля"]').click();
+  await frame.waitFor();
+  await shot(page, name + '-2-select');
+  // The examples have turquoise water. The inactive board and discarded
+  // WebGL buffers must both fail this test.
+  const water = () => frame.evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 1] > data[i] + 35 && data[i + 2] > data[i] + 35 && data[i + 1] > 64 && data[i + 3] === 255) count++;
+    }
+    return count * 4 / data.length;
+  });
+  assert.ok(await water() > .15, name + ' should show the islands');
+  const title = await stage(page).locator('h1').boundingBox();
+  assert.ok(await frame.evaluate((canvas, { x, y, width, height }) => {
+    const data = canvas.getContext('2d').getImageData(x, y, width, height).data;
+    let letters = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > 245 && data[i + 1] > 225 && data[i + 2] > 195) letters++;
+    }
+    return letters > 250;
+  }, title), name + ' should include the game title');
+  await page.mouse.move(160, 180); await page.mouse.down();
+  await page.mouse.move(1120, 675, { steps: 4 }); await page.mouse.up();
+  await modal.locator('.title').fill('Маяки');
+  await page.mouse.move(530, 380); await page.mouse.down();
+  await page.mouse.move(650, 310, { steps: 6 }); await page.mouse.up();
+  await shot(page, name + '-3-edit');
+  await modal.locator('.save').click();
+  await modal.locator('.workbench img').evaluate(img => img.decode());
+  assert.equal(await modal.locator('.details strong').textContent(), 'Маяки');
+  await shot(page, name + '-4-saved');
+  await modal.locator('.new').click();
+  await frame.waitFor();
+  assert.ok(await water() > .15, name + ' from gallery');
+  await page.keyboard.press('Escape');
+  await modal.waitFor({ state: 'hidden' });
+  assert.ok(await page.locator('#package-stage iframe').evaluate(node => document.activeElement === node));
+}
 async function importZip(mode) {
   const file = join(built, mode + '.zip');
   if (mode === '2d') await gm.locator('#asset-batch-input').setInputFiles(file);
@@ -85,6 +142,7 @@ try {
     try { return !parent.document; } catch { return true; }
   }));
   await shot(gm, '05-local');
+  if (archive) { await setArchive(true); await snapshot(gm, 'archive-2d-desktop', false); }
   await stage(gm).locator('.lamp').first().click();
   await waitCount(gm, 1);
   await gm.locator('#open-network').click(); await gm.locator('#network-create').click();
@@ -98,12 +156,22 @@ try {
   await stage(guest).locator('.lamp').nth(1).click();
   await waitCount(gm, 2); await waitCount(guest, 2);
   await shot(guest, '06-shared');
+  if (archive) await snapshot(guest, 'archive-2d-player', true);
   await gm.locator('#package-library').click();
   await importZip('3d');
   await open('Острова рассвета');
   await waitCount(guest, 0); await waitCount(gm, 0);
   assert.ok(await stage(guest).locator('canvas').evaluate(canvas => !!canvas.getContext('webgl2')));
   await shot(guest, '08-three');
+  if (archive) {
+    await snapshot(guest, 'archive-3d-player', true);
+    await snapshot(gm, 'archive-3d-desktop', true);
+    await setArchive(false);
+    await guest.locator('.archive-folder').waitFor({ state: 'detached' });
+    await stage(guest).locator('canvas').click({ position: { x: 175, y: 210 } });
+    await guest.keyboard.press('Control+Shift+s');
+    assert.equal(await guest.locator('.archive-window').count(), 0);
+  }
   for (let i = 0; i < 3; i++) {
     await stage(i === 1 ? gm : guest).locator('.lamp').nth(i).click({ force: true });
     await waitCount(guest, i + 1);
