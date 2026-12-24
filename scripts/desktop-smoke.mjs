@@ -57,6 +57,7 @@ try {
   const setup = await (await fetch(base + '/api/multiplayer/setup')).json();
   assert.ok(setup.url);
   await page.waitForFunction(() => !!document.getElementById('open-extensions').onclick);
+  await page.locator('#extensions-toggle').click();
   await page.locator('#open-extensions').click();
   await page.getByRole('switch', { name: 'Инициатива и HP' }).waitFor();
   const saved = page.waitForResponse(response => response.url().endsWith('/api/library/project') &&
@@ -64,7 +65,9 @@ try {
   await page.getByRole('switch', { name: 'Архив', checked: false }).click();
   await page.locator('#close-extensions').click();
   assert.ok((await saved).ok());
-  await page.locator('.archive-dock [aria-label="Снимок поля"]').click();
+  await page.locator('.archive-folder').waitFor();
+  await page.keyboard.press('Control+Shift+s');
+  await page.locator('.archive-window[data-mode=select] canvas').waitFor();
   await page.mouse.move(240, 160); await page.mouse.down();
   await page.mouse.move(760, 500); await page.mouse.up();
   await page.locator('.archive-window .title').fill('Личный снимок ведущего');

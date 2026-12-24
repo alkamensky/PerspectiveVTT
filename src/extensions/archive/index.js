@@ -3,6 +3,47 @@ import { annotate, selectArea } from './capture.js';
 import { backup, listShots, removeShot, restore, saveShot } from './storage.js';
 
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+// Separate layers let the cover open without distorting the papers.
+const folderArt = `
+  <svg viewBox="0 0 100 90" width="84" height="76" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="archive-leather" x2="0.22" y2="1">
+        <stop stop-color="#ffe2a1"/><stop offset=".42" stop-color="#ecad59"/><stop offset="1" stop-color="#b46a30"/>
+      </linearGradient>
+      <linearGradient id="archive-paper" x2="0" y2="1">
+        <stop stop-color="#fff9e8"/><stop offset="1" stop-color="#ccb690"/>
+      </linearGradient>
+    </defs>
+    <path d="M6 74 4 25q0-6 6-6h23l7 7h44q6 0 6 6l-2 43q0 7-7 7H13q-7 0-7-8Z"
+      fill="#985129" stroke="#542f21" stroke-width="2"/>
+    <path d="M5 38V25q0-5 5-5h22l7 7h44q6 0 6 6" fill="none" stroke="#ffcd75" stroke-width="2"/>
+    <g class="archive-pages" stroke-linejoin="round">
+      <g transform="rotate(-9 47 60)">
+        <rect x="17" y="16" width="59" height="55" rx="3" fill="#80b8b2" stroke="#32545c" stroke-width="1.5"/>
+        <path d="M23 22h23" stroke="#e2f2de" stroke-width="3"/>
+      </g>
+      <g transform="rotate(7 53 60)">
+        <path d="M24 13h49l9 9v49H24Z" fill="url(#archive-paper)" stroke="#916947" stroke-width="1.6"/>
+        <path d="M73 13v10l9-1" fill="#dbc79f" stroke="#ac8a62"/>
+        <path d="M32 21h23m-23 5h36m-36 5h29" stroke="#ad9374" stroke-width="1.6"/>
+        <path d="M61 12h8v15l-4-3-4 3Z" fill="#b14e38"/>
+      </g>
+      <g transform="rotate(-4 50 55)">
+        <rect x="13" y="28" width="69" height="45" rx="3" fill="#fff1d2" stroke="#aa7d50" stroke-width="1.5"/>
+        <path d="M19 34h17m4 0h24m-45 5h34" stroke="#a78b6e" stroke-width="1.8"/>
+      </g>
+    </g>
+    <g class="archive-cover">
+      <path d="M7 76 3 44q-1-6 5-6h30l6-5h47q6 0 5 6l-6 38q-1 6-8 6H14q-6 0-7-7Z"
+        fill="url(#archive-leather)" stroke="#75401c" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M5 46q-1-6 4-6h30l6-5h46q4 0 3 5" fill="none" stroke="#ffebae" stroke-width="2"/>
+      <path d="m9 45 4 31q0 2 3 2h64q4 0 5-3l5-36" fill="none" stroke="#915325" stroke-dasharray="3 2"/>
+      <circle cx="50" cy="58" r="13" fill="#724327" stroke="#ffcf80" stroke-width="2"/>
+      <circle cx="50" cy="58" r="10.5" fill="#243d48" stroke="#b37c44"/>
+      <path d="m50 48 2.5 7.5L60 58l-7.5 2.5L50 68l-2.5-7.5L40 58l7.5-2.5Z" fill="#ffe1a0"/>
+      <circle cx="50" cy="58" r="2" fill="#7c4c27"/>
+    </g>
+  </svg>`;
 const colors = [
   ['Коралловый', '#ff594f'], ['Золотой', '#ffce54'], ['Мятный', '#41dfac'],
   ['Голубой', '#58baff'], ['Белый', '#ffffff'], ['Чёрный', '#11151b'],
@@ -22,7 +63,7 @@ export function activate({ canvas, signal, setModal, notify }) {
   dock.className = 'archive-dock';
   dock.innerHTML = `
     <button class="round-control" title="Снимок поля (Ctrl+Shift+S)" aria-label="Снимок поля" aria-keyshortcuts="Control+Shift+S">${hudIcon('camera')}</button>
-    <button class="round-control" title="Архив" aria-label="Архив">${hudIcon('folder')}</button>`;
+    <button class="archive-folder" type="button" title="Архив" aria-label="Архив" aria-haspopup="dialog">${folderArt}</button>`;
   document.querySelector('.header-left').append(dock);
   const dialog = document.createElement('dialog');
   dialog.className = 'archive-window';
@@ -134,7 +175,7 @@ export function activate({ canvas, signal, setModal, notify }) {
     if (signal.aborted) return;
     screen('gallery', 'Архив', `
       <header>${hudIcon('folder')}<h2>Архив</h2><span class="count"></span>
-        <button class="new accent">${hudIcon('camera')} Снимок</button>
+        <button class="new accent" aria-keyshortcuts="Control+Shift+S">${hudIcon('camera')} Снимок <kbd>Ctrl+Shift+S</kbd></button>
         <button class="exit" aria-label="Закрыть архив">×</button></header>
       <div class="collection">
         <nav aria-label="Все снимки"></nav>
@@ -210,16 +251,22 @@ export function activate({ canvas, signal, setModal, notify }) {
   dialog.addEventListener('click', event => { if (busy) event.stopImmediatePropagation(); }, true);
   window.addEventListener('keydown', event => {
     const ctrl = event.ctrlKey || event.metaKey;
+    const snapshot = event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey && event.code === 'KeyS';
     if (dialog.open) {
       event.stopImmediatePropagation();
       if (event.key === 'Escape') { event.preventDefault(); close(); }
+      if (snapshot) {
+        event.preventDefault();
+        if (!event.repeat && dialog.dataset.mode === 'gallery') capture();
+        return;
+      }
       if (ctrl && dialog.dataset.mode === 'edit' && (event.code === 'KeyS' || !event.target.matches('.title'))) {
         const action = { KeyZ: event.shiftKey ? '.redo' : '.undo', KeyY: '.redo', KeyS: '.save' }[event.code];
         if (action) { event.preventDefault(); if (!busy) $(action).click(); }
       }
       return;
     }
-    if (ctrl && event.shiftKey && !event.altKey && event.code === 'KeyS' &&
+    if (snapshot &&
         !document.querySelector('.modal-backdrop:not([hidden]), dialog[open]') &&
         !event.target.closest('input,textarea,select,[contenteditable]')) {
       event.preventDefault(); event.stopImmediatePropagation();

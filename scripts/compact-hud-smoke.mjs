@@ -67,18 +67,26 @@ try {
   await page.screenshot({ path: join(root, 'artifacts', 'perspective-vtt-compact-hud.png') });
   await extensionMenu(page);
   assert.equal(await page.locator('#extension-launchers button').count(), 2);
-  assert.deepEqual(await page.locator('#extension-launchers button').allTextContents(), ['Инициатива и HP', 'Заметки ведущего']);
+  const icons = await page.locator('#extensions-dropdown button:visible').evaluateAll(nodes => nodes.map(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return { label: button.ariaLabel, text: button.textContent, x, y, width, height, svg: button.querySelector('svg').getBoundingClientRect().width };
+  }));
+  assert.deepEqual(icons.map(icon => icon.label), ['Инициатива и HP', 'Заметки ведущего', 'Настройки модулей']);
+  assert.ok(icons.every((icon, i) => !icon.text && icon.width === 40 && icon.height === 40 && icon.svg === 20 &&
+    icon.x === icons[0].x && (!i || icon.y >= icons[i - 1].y + 40)));
   const initiative = page.locator(`#extension-launchers [data-extension-id="${manifest.id}"]`);
   await initiative.hover();
-  assert.equal(await initiative.textContent(), 'Инициатива и HP');
+  await page.locator('#extension-tooltip').filter({ hasText: 'Инициатива и HP' }).waitFor();
   await page.screenshot({ path: join(root, 'artifacts', 'perspective-vtt-extension-menu.png') });
   await page.locator('#active-scene-button').click();
   assert.equal(await page.locator('#extensions-dropdown').isVisible(), false, 'Only one HUD menu stays open');
   await page.locator('#active-scene-button').click();
   await page.locator('#extensions-toggle').focus(); await page.keyboard.press('ArrowDown');
   assert.equal(await initiative.evaluate(node => node === document.activeElement), true);
-  await page.keyboard.press('ArrowRight');
-  assert.equal(await page.locator('#extension-launchers button:focus').textContent(), 'Заметки ведущего');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator('#extension-launchers button:focus').getAttribute('aria-label'), 'Заметки ведущего');
+  await page.keyboard.press('End');
+  assert.equal(await page.locator('#open-extensions:focus').count(), 1);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#extensions-toggle').evaluate(node => node === document.activeElement), true);
   assert.equal(await page.locator('#extension-tooltip').isVisible(), false);
@@ -90,7 +98,7 @@ try {
   const hp = frame.locator('#figures article').first().locator('input').nth(1);
   await hp.fill('24'); await hp.dispatchEvent('change'); await savedHP();
   await pane.locator('.extension-pane-head button').click();
-  await page.locator('#open-extensions').click();
+  await extensionMenu(page); await page.locator('#open-extensions').click();
   await page.getByRole('switch', { name: 'Архив', checked: false }).waitFor();
   await page.locator('#extensions-list[aria-busy]').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.module-tile').count(), 3);
@@ -120,13 +128,15 @@ try {
   await player.locator('#extension-launchers button').first().waitFor({ state: 'attached' });
   await extensionMenu(player);
   assert.equal(await player.locator('#open-extensions').isVisible(), false);
+  await player.locator('#extensions-toggle').focus(); await player.keyboard.press('ArrowUp');
+  assert.equal(await player.locator('#extension-launchers button:focus').count(), 1);
   assert.equal(await player.locator('#extension-launchers button').count(), 1);
   assert.equal(await player.locator('#extension-launchers button').getAttribute('aria-label'), 'Инициатива и HP');
   assert.equal(await player.locator('[data-extension-id="org.perspectivevtt.gm-notes"]').count(), 0);
   await player.locator('#extension-launchers button').click(); await player.locator('.extension-pane').waitFor();
   await player.frameLocator('.extension-pane iframe').locator('#figures article').first().waitFor();
   await player.locator('.extension-pane-head button').click();
-  await page.locator('#open-extensions').click();
+  await extensionMenu(page); await page.locator('#open-extensions').click();
   const toggle = async (name, checked) => {
     await page.getByRole('switch', { name, checked: !checked }).click();
     await page.getByRole('switch', { name, checked }).waitFor();
@@ -137,14 +147,14 @@ try {
   await extensionMenu(page); await extensionMenu(player);
   assert.equal(await page.locator('#extension-launchers button').count(), 3);
   assert.equal(await player.locator('#extension-launchers button').count(), 2);
-  await page.locator('[data-extension-id="org.perspectivevtt.gm-notes"]').hover();
+  await page.locator('#open-extensions').hover();
   await page.screenshot({ path: join(root, 'artifacts', 'modules-gm.png') });
   await player.locator('[data-extension-id="org.perspectivevtt.archive"]').hover();
   await player.locator('#toast.show').waitFor({ state: 'hidden' });
   await player.screenshot({ path: join(root, 'artifacts', 'modules-player.png') });
   await player.locator('[data-extension-id="org.perspectivevtt.archive"]').click();
   await player.locator('.archive-window .empty').waitFor();
-  await page.locator('#open-extensions').click();
+  await extensionMenu(page); await page.locator('#open-extensions').click();
   await toggle('Архив', false);
   await player.locator('.archive-window').waitFor({ state: 'detached' });
   await toggle('Инициатива и HP', false);
@@ -164,7 +174,7 @@ try {
   await closed; desktop = null;
   await assert.rejects(fetch(base + '/api/library/status'));
   assert.deepEqual(errors, []);
-  console.log('Compact HUD passed: named tiles, scene switching, camera blocking, keyboard navigation, campaign switches, persistence and player permissions.');
+  console.log('Compact HUD passed: compact module icons, scene switching, camera blocking, keyboard navigation, campaign switches, persistence and player permissions.');
   console.log('Test data: ' + temporary);
 } finally {
   await browser?.close();

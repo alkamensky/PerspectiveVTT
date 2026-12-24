@@ -141,7 +141,7 @@ try {
   assert.equal((await fetch(`${credentials.base}/server/rooms.mjs`)).status, 404);
 
   // Same documented SDK and same controls on both sides.
-  await gm.locator('#close-network').click(); await gm.locator('#open-extensions').click();
+  await gm.locator('#close-network').click(); await gm.locator('#extensions-toggle').click(); await gm.locator('#open-extensions').click();
   await gm.getByRole('switch', { name: 'Инициатива и HP', checked: false }).click(); await gm.locator('#close-extensions').click();
   await player.locator('#extensions-toggle').waitFor(); await player.locator('#extensions-toggle').click(); await player.locator('#extension-launchers button').first().click();
   const frame = await (await player.locator('.extension-pane iframe').first().elementHandle()).contentFrame();

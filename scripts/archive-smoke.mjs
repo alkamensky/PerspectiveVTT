@@ -37,6 +37,7 @@ async function launch(name) {
   return context;
 }
 async function manager() {
+  if (!await page.locator('#extensions-dropdown').isVisible()) await click('#extensions-toggle');
   await click('#open-extensions');
   await page.getByRole('switch', { name: 'Инициатива и HP' }).waitFor();
 }
@@ -89,7 +90,8 @@ try {
   await page.waitForFunction(() => !document.querySelector('#toast').classList.contains('show'));
   assert.equal(await page.locator(folder).count(), 0);
   await click('#extensions-toggle');
-  await wait('#extensions-empty');
+  await wait('#extensions-dropdown #open-extensions');
+  assert.equal(await page.locator('#extension-launchers button').count(), 0);
   await snap('00-empty');
   await manager();
   assert.equal(await page.getByRole('switch', { checked: false }).count(), 2);
@@ -106,10 +108,27 @@ try {
   await wait(folder);
   await joinRoom();
   await snap('02-player');
+  const folderButton = page.locator(folder);
+  const folderBounds = await folderButton.boundingBox();
+  assert.ok(folderBounds.x > viewport.width - 110 && folderBounds.y > viewport.height - 110);
+  await folderButton.hover();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.archive-cover')).transform !== 'none');
+  await folderButton.evaluate(button => Promise.all(button.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  await snap('02-hover');
+  await click(folder); await wait('.archive-window .empty');
+  const gallery = await page.locator(modal).elementHandle();
+  await snap('02-gallery');
+  await page.keyboard.press('Control+Shift+s');
+  await wait('[data-mode=select] canvas');
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('#open-extensions').isVisible(), false);
   await click('#extensions-toggle');
+  await snap('02-menu');
   await page.locator('#extension-launchers [aria-label="Архив"]').click();
   await wait('.archive-window .empty');
+  assert.ok(await gallery.evaluate(node => node === document.querySelector('.archive-window[open]')));
+  assert.equal(await page.locator('#extensions-dropdown').isVisible(), false);
+  await snap('02-menu-gallery');
   await page.keyboard.press('Escape');
   await click(shot);
   await wait('[data-mode=select] canvas');
@@ -193,6 +212,12 @@ try {
   await page.setViewportSize({ width: 680, height: 540 });
   await snap('09-compact');
   await page.keyboard.press('Escape');
+  assert.ok(await page.locator(folder).evaluate(node => {
+    const box = node.getBoundingClientRect(), rail = document.querySelector('.tool-rail').getBoundingClientRect();
+    return box.bottom <= innerHeight && box.right <= innerWidth && box.top >= rail.bottom &&
+      document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('.archive-folder') === node;
+  }));
+  await snap('09-compact-board');
   await click(shot); await drag([[200,150],[320,220]]);
   await wait('.archive-window .reselect');
   const compactPaper = page.locator('[data-mode=edit] canvas');

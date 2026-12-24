@@ -37,13 +37,7 @@ export function installExtensions({ state, commands, session, persist, notify, r
     onChange: open => { state.extensionMenu = open; hideTooltip(); refreshCameraBlock(); } });
   $('open-extensions').hidden = session.role !== 'gm';
   tooltipFor($('open-extensions'), 'Настройки модулей');
-  $('extensions-dropdown').addEventListener('scroll', hideTooltip);
-  $('extension-launchers').addEventListener('keydown', event => {
-    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-    event.preventDefault(); event.stopPropagation();
-    const buttons = [...event.currentTarget.children], current = buttons.indexOf(document.activeElement);
-    buttons[(current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-  });
+  $('extension-launchers').addEventListener('scroll', hideTooltip);
   const host = createExtensionHost({ state, commands, session, persist, notify, refresh, openScene, listAssets, overlays,
     onStop: id => overlays.clear(id),
     onActions(record, actions) { actionSets.set(record.manifest.id, actions); renderActions(); },
@@ -119,15 +113,14 @@ export function installExtensions({ state, commands, session, persist, notify, r
     const toolbar = $('extension-launchers'); toolbar.replaceChildren(); hideTooltip();
     for (const record of active) {
       const launcher = button('', () => open(record));
-      launcher.className = 'extension-icon'; launcher.setAttribute('role', 'menuitem'); launcher.dataset.extensionId = record.manifest.id;
+      launcher.className = 'round-control'; launcher.setAttribute('role', 'menuitem'); launcher.dataset.extensionId = record.manifest.id;
       const icon = record.manifest.icon || (record.manifest.id === 'org.hollowtable.initiative' ? 'initiative' : 'puzzle');
       launcher.innerHTML = hudIcon(icon);
-      launcher.setAttribute('aria-label', record.manifest.name);
-      launcher.append(element('span', record.manifest.name));
+      tooltipFor(launcher, record.manifest.name);
       toolbar.append(launcher);
     }
     toolbar.hidden = !toolbar.children.length;
-    $('extensions-empty').hidden = !toolbar.hidden;
+    $('extensions-empty').hidden = !toolbar.hidden || session.role === 'gm';
   }
   const typeName = manifest => manifest.audience === 'gm' ? 'Служебный' : 'Игровой';
   async function loadCatalog() {
@@ -225,7 +218,7 @@ export function installExtensions({ state, commands, session, persist, notify, r
   };
   function closeManager() {
     catalogRequest++; manager.hidden = true; blocked();
-    $('open-extensions').focus(); hideTooltip();
+    $('extensions-toggle').focus(); hideTooltip();
   }
   $('close-extensions').onclick = closeManager;
   manager.addEventListener('click', e => { if (e.target === manager) closeManager(); });

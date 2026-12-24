@@ -1,7 +1,7 @@
 // Small, non-modal HUD menus share dismissal and keyboard behavior.
 export function createDisclosure({ id, root, trigger, panel, onChange, onOpen }) {
   let disposed = false;
-  const items = () => [...panel.querySelectorAll('button:not(:disabled)')];
+  const items = () => [...panel.querySelectorAll('button:not(:disabled):not([hidden])')];
   function setOpen(open, restoreFocus = false) {
     if (disposed) return;
     const wasOpen = !panel.hidden;

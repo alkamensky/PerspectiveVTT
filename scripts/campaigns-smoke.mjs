@@ -75,6 +75,7 @@ const notes = createServer((request, response) => {
 });
 const toggle = (page, name, checked) => page.getByRole('switch', { name, checked, exact: true });
 async function settings(page) {
+  await page.locator('#extensions-toggle').click();
   await page.locator('#open-extensions').click();
   await page.locator('#extensions-list[aria-busy]').waitFor({ state: 'detached' });
   await toggle(page, 'Инициатива и HP').waitFor();
