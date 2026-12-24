@@ -57,4 +57,9 @@ test('scene configuration changes preserve assets and the last scene cannot be r
   assert.equal(state.active.config.snap, false);
   assert.equal(state.active.name, 'Renamed');
   assert.equal(commands.removeScene(state.active.id), false);
+  const other = commands.addScene(makeScene('Other'));
+  state.project.libraryMembership = { scenes: { [other.id]: 'folder', [state.active.id]: 'folder' } };
+  assert.equal(commands.removeScene(other.id), true);
+  assert.deepEqual(state.project.libraryMembership.scenes, { [state.active.id]: 'folder' });
+  assert.deepEqual(state.project.scenes, [state.active]);
 });
