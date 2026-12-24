@@ -39,6 +39,8 @@ export function createBaseEditor({ state, notify, refreshCameraBlock }) {
   }
   function refresh(refit = false) {
     draft = normalizeBase(draft);
+    $('base-model-rotation').value = draft.modelRotation;
+    $('base-model-angle').value = draft.modelRotation + '°';
     $('base-shape').value = draft.shape; $('base-grid-type').value = draft.grid;
     $('base-grid-size').value = String(draft.size); $('base-diameter').value = draft.diameter;
     $('base-thickness').value = draft.height; $('base-cell-size').value = draft.cellSize;
@@ -107,6 +109,13 @@ export function createBaseEditor({ state, notify, refreshCameraBlock }) {
     for (const [id, key] of [['base-shape', 'shape'], ['base-grid-type', 'grid'], ['base-grid-size', 'size'], ['base-diameter', 'diameter'], ['base-thickness', 'height'], ['base-cell-size', 'cellSize']]) {
       $(id).onchange = event => { draft[key] = ['shape', 'grid'].includes(key) ? event.target.value : Number(event.target.value); refresh(true); };
     }
+    const rotation = $('base-model-rotation');
+    rotation.oninput = () => {
+      draft.modelRotation = rotation.valueAsNumber;
+      $('base-model-angle').value = draft.modelRotation + '°';
+      if (preview?.loaded) preview.models.updateItem({ ...preview.figure, base: draft });
+    };
+    $('base-reset-rotation').onclick = () => { rotation.value = 0; rotation.oninput(); };
     $('base-reset-shape').onclick = () => { draft.cells = [[0, 0]]; refresh(true); };
     $('base-upload-texture').onclick = () => $('base-texture-input').click();
     $('base-clear-texture').onclick = () => { draft.textureId = null; refresh(); };

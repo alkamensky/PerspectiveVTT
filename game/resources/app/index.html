@@ -209,7 +209,20 @@
       <section class="base-editor-modal" role="dialog" aria-modal="true" aria-labelledby="base-editor-title">
         <header class="base-editor-header"><div><small>МИНИАТЮРЫ</small><h2 id="base-editor-title">Редактор подставки</h2></div><button id="base-editor-close" class="plain-icon" aria-label="Закрыть редактор подставки">×</button></header>
         <div class="base-editor-layout">
-          <div class="base-editor-workspace"><div class="base-field-panel"><div class="base-panel-label">Форма сверху <span>Выбирай клетки нажатием или веди мышью</span></div><svg id="base-grid" aria-label="Клетки подставки"></svg><small>Миниатюра автоматически встаёт в центр формы. Выбранные клетки должны соединяться сторонами.</small></div><div class="base-preview-panel"><div class="base-panel-label">Предпросмотр 3D</div><canvas id="base-preview-canvas" aria-label="Миниатюра с подставкой"></canvas><small>Мышь — вращение · колесо — приближение</small></div></div>
+          <div class="base-editor-workspace">
+            <div class="base-field-panel"><div class="base-panel-label">Форма сверху <span>Выбирай клетки нажатием или веди мышью</span></div><svg id="base-grid" aria-label="Клетки подставки"></svg><small>Миниатюра автоматически встаёт в центр формы. Выбранные клетки должны соединяться сторонами.</small></div>
+            <div class="base-preview-panel">
+              <div class="base-panel-label">Предпросмотр 3D</div>
+              <canvas id="base-preview-canvas" aria-label="Миниатюра с подставкой"></canvas>
+              <small>Мышь — вращение камеры · колесо — приближение</small>
+              <div class="base-rotation">
+                <label for="base-model-rotation">Поворот модели</label>
+                <output id="base-model-angle" for="base-model-rotation">0°</output>
+                <input id="base-model-rotation" type="range" min="-180" max="180" step="1" value="0" />
+                <button id="base-reset-rotation" type="button" class="secondary" aria-label="Сбросить поворот модели">Сбросить</button>
+              </div>
+            </div>
+          </div>
           <aside class="base-editor-settings">
             <label>Форма<select id="base-shape"><option value="circle">Круглая</option><option value="custom">По клеткам</option></select></label>
             <label>Диаметр круга<input id="base-diameter" type="number" min="0.5" max="8" step="0.05" /></label>

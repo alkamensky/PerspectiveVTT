@@ -20,6 +20,7 @@ export function createCommands(state, onChange = () => {}) {
     removeScene(id) {
       if (state.project.scenes.length < 2) return false;
       state.project.scenes = state.project.scenes.filter(scene => scene.id !== id);
+      delete state.project.libraryMembership?.scenes?.[id];
       return true;
     },
     updateScene(patch) {
