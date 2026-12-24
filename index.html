@@ -51,10 +51,11 @@
     </header>
 
     <div id="extensions-dock" class="extensions-dock">
-      <button id="extensions-toggle" class="round-control" type="button" title="Расширения" aria-label="Расширения" aria-expanded="false" aria-controls="extensions-dropdown" aria-haspopup="menu"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#puzzle"></use></svg></button>
-      <div id="extensions-dropdown" class="extensions-dropdown" role="menu" aria-label="Расширения" hidden>
-        <nav id="extension-launchers" class="extension-launchers" aria-label="Подключённые расширения"></nav>
-        <button id="open-extensions" class="extension-icon extension-manage" type="button" role="menuitem" title="Управление расширениями" aria-label="Управление расширениями"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#settings"></use></svg></button>
+      <button id="extensions-toggle" class="round-control" type="button" title="Модули" aria-label="Модули" aria-expanded="false" aria-controls="extensions-dropdown" aria-haspopup="menu"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#puzzle"></use></svg></button>
+      <div id="extensions-dropdown" class="extensions-dropdown" role="menu" aria-label="Включённые модули" hidden>
+        <nav id="extension-launchers" class="extension-launchers" aria-label="Модули"></nav>
+        <span id="extensions-empty" role="status" hidden>Нет доступных модулей</span>
+        <button id="open-extensions" class="round-control" type="button" role="menuitem" aria-label="Настройки модулей" aria-haspopup="dialog" aria-controls="extensions-backdrop" hidden><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#settings"></use></svg></button>
       </div>
     </div>
     <div id="extension-tooltip" class="hud-tooltip" role="tooltip" hidden></div>
@@ -110,11 +111,14 @@
     </div>
     <div id="extensions-backdrop" class="modal-backdrop" hidden>
       <section class="extensions-modal" role="dialog" aria-modal="true" aria-labelledby="extensions-title">
-        <header><h2 id="extensions-title">Расширения</h2><button id="close-extensions" class="plain-icon" aria-label="Закрыть расширения">×</button></header>
-        <p>Подключи дополнение по ссылке на manifest.json. Настройки сохраняются вместе с проектом.</p>
-        <form id="extension-install-form"><div><input id="extension-url" class="form-input" type="url" required placeholder="https://your-extension.pages.dev/manifest.json" aria-label="Ссылка на манифест"/><button class="secondary" type="submit">Загрузить</button><button id="extension-example" class="secondary" type="button">Пример: инициатива и HP</button></div></form>
-        <p id="extension-status" role="status"></p><div id="extensions-review"></div><div id="extensions-list"></div>
-        <p>Локальная игра работает от имени ГМа. Сетевые комнаты и авторизация игроков ещё не подключены.</p>
+        <header><h2 id="extensions-title">Настройки модулей</h2><button id="close-extensions" class="plain-icon" aria-label="Закрыть настройки модулей">×</button></header>
+        <div id="extensions-list"></div>
+        <details id="extension-source">
+          <summary>Добавить по ссылке</summary>
+          <form id="extension-install-form"><div><input id="extension-url" class="form-input" type="url" required placeholder="https://example.org/manifest.json" aria-label="Ссылка на манифест"/><button class="secondary" type="submit">Загрузить</button></div></form>
+          <div id="extensions-review"></div>
+        </details>
+        <p id="extension-status" role="status"></p>
       </section>
     </div>
 

@@ -1,6 +1,6 @@
 // Local app server plus the default on-disk assets library. Loopback only.
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDefaultLibrary, serveLibrary } from './library.mjs';
@@ -30,6 +30,24 @@ export async function createLocalServer({ root = resolve(fileURLToPath(new URL('
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
+      // Only the private GM server lists locally available SDK modules.
+      // Reading a catalog must not execute module code or change the campaign.
+      if (url.pathname === '/api/modules') {
+        if (!isLocalSetupRequest(req)) { res.writeHead(403); res.end(); return; }
+        if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }); res.end(); return; }
+        const directory = resolve(root, 'examples/extensions');
+        const folders = await readdir(directory, { withFileTypes: true });
+        const manifests = [];
+        for (const folder of folders) {
+          if (!folder.isDirectory()) continue;
+          const files = await readdir(resolve(directory, folder.name), { withFileTypes: true });
+          if (files.some(file => file.isFile() && file.name === 'manifest.json')) {
+            manifests.push('/examples/extensions/' + encodeURIComponent(folder.name) + '/manifest.json');
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(manifests)); return;
+      }
       if (['/api/multiplayer/setup', '/api/multiplayer/internet'].includes(url.pathname)) {
         if (!isLocalSetupRequest(req)) { res.writeHead(403); res.end('Forbidden'); return; }
         const method = url.pathname.endsWith('/internet') ? 'POST' : 'GET';

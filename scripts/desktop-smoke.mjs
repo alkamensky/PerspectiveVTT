@@ -56,7 +56,26 @@ try {
   const base = new URL(page.url()).origin;
   const setup = await (await fetch(base + '/api/multiplayer/setup')).json();
   assert.ok(setup.url);
+  await page.waitForFunction(() => !!document.getElementById('open-extensions').onclick);
+  await page.locator('#extensions-toggle').click();
+  await page.locator('#open-extensions').click();
+  await page.getByRole('switch', { name: 'Инициатива и HP' }).waitFor();
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/library/project') &&
+    response.request().method() === 'PUT' && response.request().postDataJSON().extensions?.length === 1);
+  await page.getByRole('switch', { name: 'Архив', checked: false }).click();
+  await page.locator('#close-extensions').click();
+  assert.ok((await saved).ok());
+  await page.locator('.archive-folder').waitFor();
+  await page.keyboard.press('Control+Shift+s');
+  await page.locator('.archive-window[data-mode=select] canvas').waitFor();
+  await page.mouse.move(240, 160); await page.mouse.down();
+  await page.mouse.move(760, 500); await page.mouse.up();
+  await page.locator('.archive-window .title').fill('Личный снимок ведущего');
+  await page.locator('.archive-window .save').click();
+  await page.locator('.archive-window nav button').waitFor();
+  await page.keyboard.press('Escape');
   const project = await (await fetch(base + '/api/library/project')).json();
+  assert.ok(!JSON.stringify(project).includes('Личный снимок ведущего'));
   const created = await fetch(setup.url + '/api/rooms', { method: 'POST', headers: { Authorization: 'Bearer ' + setup.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Desktop room', project }) });
   assert.equal(created.status, 201);
   const owner = await created.json();
@@ -68,6 +87,8 @@ try {
   await player.locator('#room-player-name').fill('Игрок из браузера');
   await player.locator('#room-join-submit').click();
   await player.locator('#active-title').filter({ hasText: 'Настольная проверка' }).waitFor({ timeout: 45000 });
+  await player.locator('.archive-dock [aria-label="Архив"]').click();
+  await player.locator('.archive-window .empty').waitFor();
   await page.screenshot({ path: join(root, 'artifacts', 'perspective-vtt-electron.png') });
   // Edit through the normal UI and close immediately after submitting.
   await page.locator('#dock-library').click();
@@ -82,6 +103,10 @@ try {
   await browser.close(); browser = null;
   page = await launch();
   assert.equal(await page.locator('#active-title').textContent(), 'Сохранено перед выходом');
+  await page.locator('.archive-dock [aria-label="Архив"]').click();
+  await page.locator('.archive-window .workbench img').evaluate(img => img.decode());
+  assert.equal(await page.locator('.archive-window .details strong').textContent(), 'Личный снимок ведущего');
+  await page.screenshot({ path: join(root, 'artifacts', 'archive-desktop-restart.png') });
   await close();
   assert.deepEqual(errors, []);
   console.log('Desktop smoke passed: isolated renderer, existing library, browser player, save-on-close, restart, both servers stopped.');

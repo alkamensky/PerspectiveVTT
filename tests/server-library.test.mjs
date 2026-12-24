@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { openDefaultLibrary, serveLibrary } from '../server/library.mjs';
 import { NodeDirectory } from '../server/directory.mjs';
+import { createLocalServer } from '../server/local.mjs';
 
 async function workspace(t) {
   const directory = await mkdtemp(join(tmpdir(), 'hollowtable-server-'));
@@ -15,6 +16,25 @@ async function workspace(t) {
   });
   return directory;
 }
+
+test('the private GM catalog discovers local module manifests without enabling them', async t => {
+  const root = await workspace(t), packages = join(root, 'examples', 'extensions');
+  for (const name of ['initiative', 'weather effects', 'other']) {
+    await mkdir(join(packages, name), { recursive: true });
+    if (name !== 'other') await writeFile(join(packages, name, 'manifest.json'), '{}');
+  }
+  const local = await createLocalServer({ root, env: { PORT: '0', HOLLOWTABLE_MULTIPLAYER: '0', HOLLOWTABLE_ASSETS: join(root, 'assets') } });
+  t.after(() => local.close());
+  const url = local.url + '/api/modules';
+  const project = () => readFile(join(root, 'assets', 'project.json'), 'utf8');
+  const before = await project();
+  assert.deepEqual((await (await fetch(url)).json()).sort(), [
+    '/examples/extensions/initiative/manifest.json', '/examples/extensions/weather%20effects/manifest.json',
+  ]);
+  assert.equal((await fetch(url, { method: 'POST' })).status, 405);
+  assert.equal((await fetch(url, { headers: { Origin: 'https://example.org' } })).status, 403);
+  assert.equal(await project(), before);
+});
 
 test('default library creates disk project immediately and deduplicates actual files across restarts', async t => {
   const path = await workspace(t);
