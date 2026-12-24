@@ -50,7 +50,6 @@ export function createLibraryUI({
     const token = ++shelfRenderToken;
     $('asset-shelf').classList.toggle('is-closed', !state.shelfOpen);
     document.querySelectorAll('[data-category]').forEach(b => { b.classList.toggle('active', b.dataset.category === state.activeCategory && state.shelfOpen); b.setAttribute('aria-pressed', String(b.dataset.category === state.activeCategory && state.shelfOpen)); });
-    $('selected-pill').style.bottom = state.shelfOpen ? '155px' : '70px';
     const shelf = $('shelf-content'); shelf.replaceChildren();
     if (!state.shelfOpen) return;
     const category = state.activeCategory;

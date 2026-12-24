@@ -15,7 +15,11 @@ export function createScenePicker({ state, openScene, showLibrary, refreshCamera
       button.onclick = async () => {
         if (state.uiBusy) { notify('Дождись окончания загрузки сцены.'); return; }
         menu.close();
-        try { if (scene.id !== state.active?.id) await openScene(scene.id); state.view.canvas.focus(); }
+        try {
+          if (scene.id !== state.active?.id) await openScene(scene.id);
+          if (scene.config.perspective === 'package') document.querySelector('#package-stage iframe')?.focus();
+          else state.view.canvas.focus();
+        }
         catch (error) { notify(error.message, true); }
       };
       list.append(button);

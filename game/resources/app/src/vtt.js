@@ -40,7 +40,9 @@ export class VTTView {
       const now = performance.now();
       const dt = clamp((now - this.lastFrame) / 1000, 0, 0.055);
       this.lastFrame = now;
+      if (this.config.perspective === 'package') return;
       this.tickCamera(dt);
+      this.models.tickMotion(dt);
       this.scene.render();
       this.callbacks.onSelectionProjection?.(this.selectionProjection());
       if (this.callbacks.onLabelsProjection) this.callbacks.onLabelsProjection(this.labelsProjection());
@@ -58,10 +60,12 @@ export class VTTView {
 
   get entries() { return this.models.entries; }
   get is2d() { return this.config.perspective === '2d'; }
+  get isGame() { return this.config.perspective === 'game'; }
   get pointerLocked() { return this.camera.pointerLocked; }
   get cameraMode() { return this.camera.cameraMode; }
 
   transformItem(id, patch) {
+    this.models.confirmMotion(id);
     const entry = this.entries.get(id);
     if (!entry) return null;
     const record = this.callbacks.onTransform
@@ -78,26 +82,29 @@ export class VTTView {
   returnToTable(...args) { return this.camera.returnToTable(...args); }
   requestMouseLock(...args) { return this.camera.requestMouseLock(...args); }
   setInputBlocked(...args) { return this.camera.setInputBlocked(...args); }
-  handleKey(...args) { return this.camera.handleKey(...args); }
+  handleKey(...args) { return this.config.perspective !== 'package' && this.camera.handleKey(...args); }
   clearMovement(...args) { return this.camera.clearMovement(...args); }
   tickCamera(...args) { return this.camera.tickCamera(...args); }
   fitCamera(...args) { return this.camera.fitCamera(...args); }
-  async configure(config, resetView = false) {
+  async configure(config, resetView = false, restoreItems = true) {
+    if (this.isGame && (resetView || config.perspective !== 'game')) this.camera.returnToTable();
     const changed = this.is2d !== (config.perspective === '2d');
-    const records = changed ? [...this.entries.values()].map(entry => structuredClone(entry.record)) : [];
+    const records = changed && restoreItems ? [...this.entries.values()].map(entry => structuredClone(entry.record)) : [];
     if (changed) this.clearItems();
-    this.config = { ...this.config, ...config, perspective: config.perspective === '2d' ? '2d' : '3d' };
+    this.config = { ...DEFAULT_CONFIG, ...config };
     this.camera.applyPerspective();
     if (!this.is2d && !this.environment) this.environment = new SpaceEnvironment(this.scene);
     this.environment?.mesh.setEnabled(!this.is2d);
-    if (this.is2d) { for (const container of this.models.modelTemplates.values()) container.dispose(); this.models.modelTemplates.clear(); }
+    if (this.is2d) this.models.pruneTemplates();
     this.scene.imageProcessingConfiguration.contrast = this.is2d ? 1 : 1.12;
     this.scene.imageProcessingConfiguration.exposure = this.is2d ? 1 : 1.06;
-    this.canvas.setAttribute?.('aria-label', this.is2d ? 'Игровое 2D поле' : 'Игровое 3D поле');
-    const app = document.getElementById?.('app'); if (app) app.dataset.perspective = this.is2d ? '2d' : '3d';
+    this.canvas.setAttribute?.('aria-label', this.is2d ? 'Игровое 2D поле' : this.isGame ? 'Игровая сцена' : 'Игровое 3D поле');
+    const app = document.getElementById?.('app'); if (app) app.dataset.perspective = this.config.perspective;
     await this.board.configure(this.config, resetView || changed);
     for (const entry of this.entries.values()) if (entry.isMapTile) this.updateItem(entry.record);
-    for (const record of records) await this.addItem(record);
+    await Promise.all(records.map(record => this.addItem(record)));
+    if (this.isGame && config.cinematic && (resetView || changed)) this.camera.setCameraMode('cinematic');
+    this.callbacks.onCameraState?.(this.cameraInfo());
   }
   setFloorTexture(...args) { return this.board.setFloorTexture(...args); }
   setGridVisible(...args) { return this.board.setGridVisible(...args); }

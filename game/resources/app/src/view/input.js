@@ -131,6 +131,7 @@ export class PointerControls {
     listen(document, 'mousemove', this.lockedMoveHandler);
     this.pointerObserver = this.host.scene.onPointerObservable.add(pointer => {
       const e = pointer.event;
+      if (this.host.isGame && this.host.camera.cameraMode !== 'free') return;
       if (this.host.camera.inputBlocked || this.host.camera.pointerLocked) return;
       if (this.host.camera.lookPointerId !== null || this.orbitPointerId !== null) return;
       if (this.interactionMode === 'pan' && pointer.type === B.PointerEventTypes.POINTERDOWN && e.button === 0) {

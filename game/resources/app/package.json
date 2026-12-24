@@ -13,5 +13,7 @@
     "ws": "8.22.0"
   },
   "productName": "PerspectiveVTT",
-  "main": "desktop/main.mjs"
+  "main": "desktop/main.mjs",
+  "author": "alkamensky",
+  "license": "MIT"
 }

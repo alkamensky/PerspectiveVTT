@@ -24,7 +24,7 @@ function project() {
   const scene = makeScene('Online'); scene.figures = [makeFigure('stock', 'Public', { x: .5, y: 0, z: .5 }, 'model'), { ...makeFigure('stock', 'Hidden', { x: 2.5, y: 0, z: .5 }, 'private-model'), visible: false }];
   return { version: 1, activeId: scene.id, scenes: [scene], extensionPrivateData: { password: 'secret' } };
 }
-async function socket(base, id, token) {
+async function socket(base, id, token, compact = false) {
   const ws = new WebSocket(base.replace('http:', 'ws:') + '/socket');
   const messages = [], waiting = [];
   ws.on('message', bytes => { const data = JSON.parse(bytes); messages.push(data); for (const fn of [...waiting]) fn(); });
@@ -35,7 +35,7 @@ async function socket(base, id, token) {
     waiting.push(check); check();
   });
   await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
-  ws.send(JSON.stringify({ type: 'auth', roomId: id, token, role: 'gm' }));
+  ws.send(JSON.stringify({ type: 'auth', roomId: id, token, role: 'gm', compact }));
   return { ws, next };
 }
 test('room owner key creates rooms, invitation grants player only and public server exposes no private files/API', async t => {
@@ -54,6 +54,51 @@ test('room owner key creates rooms, invitation grants player only and public ser
     assert.equal(response.headers.get('content-type'), mime);
     assert.ok((await response.text()).length > 0);
   }
+});
+
+test('players receive lossless gzip for the engine and GLB when supported', async t => {
+  const f = await start(t);
+  const owner = (await f.call('/api/rooms', f.service.adminKey, { project: project() })).data;
+  const url = `${f.base}/api/rooms/${owner.id}/assets/model`;
+  const headers = { Authorization: `Bearer ${owner.token}` };
+  const body = await readFile(new URL('../examples/demo-animated-robot.glb', import.meta.url));
+  const upload = await fetch(url, { method: 'POST', headers: { ...headers, 'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify({ kind: 'figure', name: 'test.glb' })) }, body });
+  assert.equal(upload.status, 200);
+  for (const [path, expected] of [[url, body], [f.base + '/node_modules/babylonjs/babylon.js', await readFile(new URL('../node_modules/babylonjs/babylon.js', import.meta.url))]]) {
+    const res = await fetch(path, { headers: { ...headers, 'Accept-Encoding': 'gzip' } });
+    assert.equal(res.headers.get('content-encoding'), 'gzip');
+    assert.ok(Buffer.from(await res.arrayBuffer()).equals(expected));
+  }
+  const raw = await fetch(url, { headers: { ...headers, 'Accept-Encoding': 'gzip;q=0' } });
+  assert.equal(raw.headers.get('content-encoding'), null);
+  assert.ok(Buffer.from(await raw.arrayBuffer()).equals(body));
+});
+
+test('a saved room accepts one compact copy tied to its original hash and serves it to a new player', async t => {
+  const f = await start(t);
+  const owner = (await f.call('/api/rooms', f.service.adminKey, { project: project() })).data;
+  const path = '/api/rooms/' + owner.id;
+  const post = (body, info) => fetch(f.base + path + '/assets/model', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + owner.token,
+      'X-Hollowtable-Asset': encodeURIComponent(JSON.stringify({ kind: 'figure', name: 'test.glb', ...info })) }, body,
+  });
+  const source = Buffer.alloc(2 * 1024 * 1024, 17);
+  const { hash } = await (await post(source)).json();
+  const session = (await f.call(path + '/session', owner.token)).data;
+  assert.equal(session.assets[0].delivery, 'legacy');
+  const data = Buffer.from('small'), compact = { delivery: 'compact', sourceSize: source.length, copyOf: hash };
+  assert.equal((await post(data, { ...compact, copyOf: 'other' })).status, 409);
+  assert.equal((await post(data, { ...compact, delivery: 'placeholder' })).status, 400);
+  assert.equal((await post(data, compact)).status, 200);
+  assert.equal((await post('changed', compact)).status, 409);
+  const player = (await f.call(path + '/join', null, { inviteToken: owner.inviteToken, name: 'New' })).data;
+  assert.equal(player.assets.length, 1);
+  assert.equal(player.assets[0].delivery, 'compact');
+  assert.equal(player.assets[0].sourceSize, source.length);
+  assert.equal(player.assets[0].size, data.length);
+  const res = await fetch(f.base + path + '/assets/model', { headers: { Authorization: 'Bearer ' + player.token } });
+  assert.ok(Buffer.from(await res.arrayBuffer()).equals(data));
+  assert.ok((await readFile(join(f.directory, owner.id, 'blobs', hash))).equals(source));
 });
 
 test('an occupied game port rejects cleanly instead of emitting an unhandled ws error', async t => {
@@ -93,6 +138,89 @@ test('WebSocket validates actual role, broadcasts deltas, deduplicates retries a
   const response = await fetch(`http://127.0.0.1:${restart.port}/api/rooms/${owner.id}/session`, { headers: { Authorization: `Bearer ${owner.token}` } });
   const restored = await response.json(); assert.equal(restored.project.scenes[0].figures[0].position.x, 4.5); assert.equal(restored.revision, 1); assert.equal(restart.adminKey, f.service.adminKey);
 });
+test('motion reaches peers during a blocked save, rejects private or invalid poses and never writes project state', async t => {
+  const f = await start(t), p = project(), scene = p.scenes[0];
+  scene.figures.push({ ...makeFigure('stock', 'Locked', { x: 0, z: 0 }), locked: true });
+  const owner = (await f.call('/api/rooms', f.service.adminKey, { project: p })).data;
+  const player = (await f.call(`/api/rooms/${owner.id}/join`, null, { inviteToken: owner.inviteToken })).data;
+  const a = await socket(f.base, owner.id, owner.token, true), b = await socket(f.base, owner.id, player.token);
+  const room = f.service.rooms.get(owner.id);
+  const gate = Promise.withResolvers();
+  try {
+    await a.next(m => m.type === 'snapshot'); await b.next(m => m.type === 'snapshot');
+    room.queue = gate.promise;
+    const pose = { type: 'motion', sceneId: scene.id, id: scene.figures[0].id, position: { x: 3, y: 0, z: 4 }, rotation: 20 };
+    for (const change of [{ id: scene.figures[1].id }, { id: scene.figures[2].id }, { rotation: 999999 }, { sceneId: 'old' }, {}]) {
+      b.ws.send(JSON.stringify({ ...pose, ...change, ignored: 'untrusted' }));
+    }
+    const received = await a.next(m => m.type === 'motion');
+    assert.equal(received.id, pose.id); assert.equal(received.rotation, 20);
+    assert.deepEqual(received.position, pose.position);
+    assert.equal(received.ignored, undefined);
+    assert.equal(room.project.scenes[0].figures[0].position.x, .5);
+    assert.equal(room.revision, 0);
+    gate.resolve();
+    b.ws.send(JSON.stringify({ type: 'operations', id: 'release', operations: [{ scope: 'figure', sceneId: scene.id, id: pose.id, patch: { position: pose.position } }] }));
+    const result = await a.next(m => m.type === 'patch' && m.revision === 1);
+    assert.equal(result.operations[0].patch.position.x, 3.5);
+    assert.ok(result.through >= received.sequence);
+    assert.equal('assets' in result, false);
+    assert.equal('members' in result, false);
+    const compatible = await b.next(m => m.type === 'patch' && m.revision === 1);
+    assert.ok(Array.isArray(compatible.assets) && Array.isArray(compatible.members));
+  } finally { gate.resolve(); a.ws.terminate(); b.ws.terminate(); }
+});
+
+test('scene events are scoped to the current ZIP and the server supplies the sender', async t => {
+  const f = await start(t);
+  const scene = makeScene('Берег', { perspective: 'package', packageId: 'sea', dimension: '3d' });
+  const p = { version: 1, activeId: scene.id, scenes: [scene] };
+  const owner = (await f.call('/api/rooms', f.service.adminKey, { project: p })).data;
+  const guest = (await f.call('/api/rooms/' + owner.id + '/join', null, { inviteToken: owner.inviteToken, name: 'Гость' })).data;
+  const a = await socket(f.base, owner.id, owner.token), b = await socket(f.base, owner.id, guest.token);
+  t.after(() => { a.ws.terminate(); b.ws.terminate(); });
+  await a.next(m => m.type === 'snapshot'); await b.next(m => m.type === 'snapshot');
+  const event = { type: 'sceneEvent', packageId: 'sea', sceneId: scene.id, data: { x: 42 }, from: { role: 'gm' } };
+  for (const patch of [{ sceneId: 'other' }, { packageId: 'old' }, { data: 'a'.repeat(5000) }, {}]) {
+    b.ws.send(JSON.stringify({ ...event, ...patch }));
+  }
+  for (const client of [a, b]) {
+    const result = await client.next(m => m.type === 'sceneEvent');
+    assert.deepEqual(result.from, { id: guest.session.playerId, name: 'Гость', role: 'player' });
+    assert.deepEqual(result.data, event.data);
+    assert.equal(result.sceneId, scene.id);
+    assert.equal(result.packageId, 'sea');
+  }
+});
+
+test('game avatars are reserved per connection, released on exit and move between cells', async t => {
+  const f = await start(t), p = project(), scene = p.scenes[0], id = scene.figures[0].id;
+  Object.assign(scene.config, { perspective: 'game', cinematic: false, snap: false, showGrid: false });
+  const created = await f.call('/api/rooms', f.service.adminKey, { project: p });
+  assert.equal(created.status, 201);
+  const owner = created.data;
+  const join = async () => (await f.call(`/api/rooms/${owner.id}/join`, null, { inviteToken: owner.inviteToken })).data;
+  const one = await join(), two = await join();
+  const a = await socket(f.base, owner.id, one.token), b = await socket(f.base, owner.id, two.token);
+  t.after(() => { a.ws.terminate(); b.ws.terminate(); });
+  await a.next(m => m.type === 'snapshot'); await b.next(m => m.type === 'snapshot');
+  const claim = { type: 'avatar', sceneId: scene.id, id };
+  a.ws.send(JSON.stringify(claim));
+  await b.next(m => m.members?.some(member => member.avatarId === id));
+  b.ws.send(JSON.stringify(claim));
+  await b.next(m => m.type === 'avatarDenied');
+  const move = { type: 'operations', id: 'walk', operations: [{ scope: 'figure', sceneId: scene.id, id, patch: { position: { x: 2.12, y: 0, z: 1.9 } } }] };
+  b.ws.send(JSON.stringify(move));
+  await b.next(m => m.type === 'error' && m.id === 'walk');
+  a.ws.send(JSON.stringify(move));
+  const patch = await b.next(m => m.type === 'patch' && m.revision === 1);
+  assert.equal(patch.operations[0].patch.position.x, 2.12);
+  a.ws.terminate();
+  await b.next(m => m.revision === 1 && m.members?.length === 1);
+  b.ws.send(JSON.stringify(claim));
+  await b.next(m => m.members?.some(member => member.id === two.session.playerId && member.avatarId === id));
+});
+
 test('asset uploads stream to managed storage, are authenticated and filtered by current visibility', async t => {
   const f = await start(t), p = project();
   const owner = (await f.call('/api/rooms', f.service.adminKey, { project: p })).data;

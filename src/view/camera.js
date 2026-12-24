@@ -3,6 +3,7 @@ import { snapFigureToGrid } from '../core/figureSnap.js';
 import { clamp, wrapDegrees, wrapRadians, movementAxes, movementRamp, moveOnPlane, moveSpectator } from '../cameraMath.js';
 import { babylon as B } from './engine.js';
 import { mapBounds } from '../core/mapTiles.js';
+import { isAvatar } from '../core/project.js';
 
 export class CameraController {
   constructor(host) {
@@ -17,7 +18,7 @@ export class CameraController {
     this.flatCamera.minZ = .1; this.flatCamera.maxZ = 2000;
     this.flatSpan = 20;
     this.host.scene.activeCamera = this.freeCamera;
-    this.cameraMode = 'free'; // free (unified overview) | follow
+    this.cameraMode = 'free';
     this.freeYaw = 0;
     this.freePitch = 0.18;
     this.followYaw = 0;
@@ -47,7 +48,7 @@ export class CameraController {
     return { mode: this.cameraMode, followId: this.followTargetId,
       followName: this.host.models.entries.get(this.followTargetId)?.record.name || null,
       pointerLocked: this.pointerLocked, speed: this.observerSpeed,
-      observerFlightMode: this.observerFlightMode, perspective: this.host.is2d ? '2d' : '3d' };
+      observerFlightMode: this.observerFlightMode, perspective: this.host.config.perspective };
   }
 
   applyPerspective() {
@@ -81,28 +82,40 @@ export class CameraController {
   setCameraMode(mode, targetId = null) {
     if (this.host.is2d) return mode === 'free' || mode === 'orbit';
     if (mode === 'orbit') mode = 'free'; // Compatibility with older callers.
-    if (!['free', 'follow'].includes(mode)) return false;
+    if (!['free', 'follow'].includes(mode) && !(mode === 'cinematic' && this.host.isGame)) return false;
     if (mode === 'follow' && !this.host.models.entries.has(targetId)) return false;
+    if (mode === 'follow' && this.host.isGame && !isAvatar(this.host.entries.get(targetId).record)) return false;
     if (mode === this.cameraMode && (mode !== 'follow' || targetId === this.followTargetId)) return true;
     const oldPosition = this.cameraPositionBeforeChange();
+    const previous = this.host.entries.get(this.followTargetId);
     const direction = this.freeCamera.getForwardRay().direction.clone();
     this.clearMovement(true);
     this.releaseLook();
     if (document.pointerLockElement === this.host.canvas) document.exitPointerLock?.();
     this.cameraMode = mode;
     this.followTargetId = mode === 'follow' ? targetId : null;
+    if (this.host.isGame && previous) previous.root.setEnabled(previous.record.visible || this.host.callbacks.role === 'gm');
     this.host.scene.activeCamera = this.freeCamera;
     if (mode === 'free') {
-      this.freeCamera.position.copyFrom(oldPosition);
-      this.freeYaw = Math.atan2(direction.x, direction.z);
-      this.freePitch = -Math.asin(clamp(direction.y, -1, 1));
-      this.freeCamera.rotation.set(this.freePitch, this.freeYaw, 0);
+      if (this.host.isGame && previous) this.fitCamera();
+      else {
+        this.freeCamera.position.copyFrom(oldPosition);
+        this.freeYaw = Math.atan2(direction.x, direction.z);
+        this.freePitch = -Math.asin(clamp(direction.y, -1, 1));
+        this.freeCamera.rotation.set(this.freePitch, this.freeYaw, 0);
+      }
+    } else if (mode === 'cinematic') {
+      this.host.select(null);
+      this.flyoverTime = 0;
+      this.updateFlyover();
     } else {
       const figure = this.host.models.entries.get(targetId);
+      this.host.models.confirmMotion(targetId);
       this.followYaw = (figure.record.rotation || 0) * Math.PI / 180;
-      this.followPitch = 0.12;
+      this.followPitch = this.host.isGame ? 0 : 0.12;
+      if (this.host.isGame) figure.root.setEnabled(false);
       this.updateFollowCamera();
-      this.host.select(targetId);
+      this.host.select(this.host.isGame ? null : targetId);
     }
     this.host.callbacks.onCameraState?.(this.cameraInfo());
     return true;
@@ -111,7 +124,7 @@ export class CameraController {
   attachToSelected() { return this.host.selectedId ? this.setCameraMode('follow', this.host.selectedId) : false; }
 
   returnToTable() {
-    const changed = this.cameraMode === 'follow';
+    const changed = this.cameraMode !== 'free';
     if (changed) this.setCameraMode('free');
     this.clearMovement(true);
     this.releaseLook();
@@ -137,6 +150,7 @@ export class CameraController {
   }
 
   handleKey(e, isDown) {
+    if (this.cameraMode === 'cinematic') return false;
     const code = e.code;
     if (this.host.is2d && ['KeyQ', 'KeyE'].includes(code)) return false;
     if (!['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(code)) return false;
@@ -193,7 +207,7 @@ export class CameraController {
       const entry = this.host.models.entries.get(this.followTargetId);
       if (!entry) { this.setCameraMode('free'); return; }
       this.followYaw = wrapRadians(this.followYaw + dx * 0.0035);
-      this.followPitch = clamp(this.followPitch + dy * 0.0027, -0.65, 0.78);
+      this.followPitch = clamp(this.followPitch + dy * 0.0027, this.host.isGame ? -1.4 : -0.65, this.host.isGame ? 1.4 : 0.78);
       this.host.transformItem(this.followTargetId, { rotation: wrapDegrees(this.followYaw * 180 / Math.PI) });
       this.changedFollowRotation = true;
       this.host.callbacks.onFollowTransform?.(entry.record, false);
@@ -205,6 +219,12 @@ export class CameraController {
     const entry = this.host.models.entries.get(this.followTargetId);
     if (!entry) return;
     const root = entry.root.position;
+    if (this.host.isGame) {
+      const eyes = ((entry.bodySize?.height || 1.55) * .9 + entry.miniature.position.y) * entry.record.scale;
+      this.freeCamera.position.set(root.x, root.y + Math.max(.1, eyes), root.z);
+      this.freeCamera.rotation.set(this.followPitch, this.followYaw, 0);
+      return;
+    }
     const forward = new B.Vector3(Math.sin(this.followYaw), 0, Math.cos(this.followYaw));
     const height = Math.max(1, (entry.bodySize?.height || 1.5) * (entry.record.scale || 1)) + (entry.miniature?.position.y || 0) * (entry.record.scale || 1);
     const distance = this.followDistance * Math.max(0.7, entry.record.scale || 1);
@@ -216,7 +236,20 @@ export class CameraController {
     this.freeCamera.setTarget(aim);
   }
 
+  updateFlyover() {
+    const { width, depth } = gridMetrics(this.host.config);
+    const angle = this.flyoverTime * Math.PI / 24;
+    const radius = Math.max(width, depth) * (.8 + .15 * Math.cos(angle));
+    this.freeCamera.position.set(radius * Math.sin(angle), radius * (.5 + .18 * Math.cos(angle)), -radius * Math.cos(angle));
+    this.freeCamera.setTarget(new B.Vector3(0, Math.min(1, radius * .12), 0));
+  }
+
   tickCamera(dt) {
+    if (this.cameraMode === 'cinematic') {
+      this.flyoverTime += dt;
+      this.updateFlyover();
+      return;
+    }
     if (this.host.is2d) {
       if (!this.inputBlocked) {
         const axes = movementAxes(this.keysDown), speed = this.flatSpan * dt * .8;
@@ -249,7 +282,7 @@ export class CameraController {
           this.host.callbacks.onFollowTransform?.(entry.record, false);
         }
         if (entry && !entry.record.locked && (axes.forward || axes.right)) {
-          const step = this.followSpeed * ramp.step * accelerate;
+          const step = (this.host.isGame ? 2 : this.followSpeed) * ramp.step * accelerate;
           const { width, depth } = gridMetrics(this.host.config);
           const { x, z } = moveOnPlane(entry.record.position.x, entry.record.position.z, this.followYaw, axes.forward, axes.right, step);
           this.host.transformItem(this.followTargetId, { position: { ...entry.record.position, x: clamp(x, -width / 2, width / 2), z: clamp(z, -depth / 2, depth / 2) } });
@@ -317,6 +350,7 @@ export class CameraController {
   }
 
   zoomView(deltaY, clientX, clientY) {
+    if (this.host.isGame && this.cameraMode !== 'free') return;
     if (this.inputBlocked || !deltaY) return;
     if (this.host.is2d) {
       const rect = this.host.canvas.getBoundingClientRect(), aspect = rect.width / Math.max(1, rect.height);
