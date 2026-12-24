@@ -65,7 +65,7 @@ export function installExtensions({ state, commands, session, persist, notify, r
       blocked();
     }
     const ready = bundled.get(id).load().then(module => {
-      if (!signal.aborted) return module.activate({ canvas: state.view.canvas, signal, setModal, notify });
+      if (!signal.aborted) return module.activate({ canvas: state.view.canvas, surface: state.packages?.surface, signal, setModal, notify });
     }).catch(error => {
       if (!signal.aborted) { removePane(id); notify('Модуль не запущен. ' + error.message, true); }
     });

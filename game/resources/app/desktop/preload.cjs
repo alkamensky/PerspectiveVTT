@@ -8,6 +8,7 @@ async function call(channel, ...args) {
 
 // Narrow campaign commands and a save-before-close hook; no raw Node or filesystem APIs.
 contextBridge.exposeInMainWorld('perspectiveDesktop', {
+  captureTable: () => call('desktop:capture-table'),
   modules: {
     list: () => call('modules:list'),
     put: entry => call('modules:put', entry),

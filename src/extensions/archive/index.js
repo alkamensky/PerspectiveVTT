@@ -1,5 +1,5 @@
 import { hudIcon } from '../../ui/icons.js';
-import { annotate, selectArea } from './capture.js';
+import { annotate, captureFrame, selectArea } from './capture.js';
 import { backup, listShots, removeShot, restore, saveShot } from './storage.js';
 
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
@@ -55,7 +55,7 @@ function download(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-export function activate({ canvas, signal, setModal, notify }) {
+export function activate({ canvas, surface, signal, setModal, notify }) {
   const style = document.createElement('link');
   style.rel = 'stylesheet'; style.href = new URL('./style.css', import.meta.url).href;
   document.head.append(style);
@@ -79,7 +79,8 @@ export function activate({ canvas, signal, setModal, notify }) {
   }
   function close() {
     if (busy) return;
-    dialog.close(); clear(); setModal(false); canvas.focus();
+    dialog.close(); clear(); setModal(false);
+    (surface?.frame || canvas).focus();
   }
   signal.addEventListener('abort', () => {
     dialog.close(); clear(); dialog.remove(); dock.remove(); style.remove();
@@ -111,12 +112,13 @@ export function activate({ canvas, signal, setModal, notify }) {
   }
 
   function capture() {
-    if (signal.aborted || busy) return;
-    // Freeze the rendered board once. No screen-sharing permissions, HUD, or
-    // other windows. A second selection uses the same frame.
-    const frame = document.createElement('canvas');
-    frame.width = canvas.width; frame.height = canvas.height;
-    frame.getContext('2d').drawImage(canvas, 0, 0);
+    return run(async () => {
+      const frame = await captureFrame(canvas, surface, signal);
+      if (!signal.aborted) selectFrame(frame);
+    });
+  }
+
+  function selectFrame(frame) {
     function select() {
       screen('select', 'Выделение области', `
         <div class="outline" hidden></div>
@@ -245,6 +247,8 @@ export function activate({ canvas, signal, setModal, notify }) {
   }
 
   const open = () => run(() => gallery());
+  const canCapture = () => !document.querySelector('.modal-backdrop:not([hidden]), dialog[open]');
+  surface?.onSnapshotKey(() => { if (canCapture()) capture(); }, signal);
   dock.firstElementChild.onclick = capture;
   dock.lastElementChild.onclick = open;
   dialog.oncancel = event => { event.preventDefault(); close(); };
@@ -266,8 +270,7 @@ export function activate({ canvas, signal, setModal, notify }) {
       }
       return;
     }
-    if (snapshot &&
-        !document.querySelector('.modal-backdrop:not([hidden]), dialog[open]') &&
+    if (snapshot && canCapture() &&
         !event.target.closest('input,textarea,select,[contenteditable]')) {
       event.preventDefault(); event.stopImmediatePropagation();
       if (!event.repeat) capture();

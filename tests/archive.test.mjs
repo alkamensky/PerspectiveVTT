@@ -3,7 +3,34 @@ import assert from 'node:assert/strict';
 import { bundledManifest } from '../src/extensions/bundled.js';
 import { validateManifest } from '../src/extensions/manifest.js';
 import { backup, readBackup } from '../src/extensions/archive/storage.js';
-import { pixelPoint, selectionRect } from '../src/extensions/archive/capture.js';
+import { captureFrame, pixelPoint, selectionRect } from '../src/extensions/archive/capture.js';
+
+test('a loading or failed embedded scene never falls back to the hidden board', async () => {
+  const { signal } = new AbortController();
+  const surface = { active: true, frame: null };
+  await assert.rejects(captureFrame(null, surface, signal), /загрузится/);
+  surface.frame = {};
+  surface.readFrame = async () => { throw new Error('Нет кадра'); };
+  await assert.rejects(captureFrame(null, surface, signal), /Нет кадра/);
+});
+
+test('changing scene or disabling the module discards the pending bitmap', async () => {
+  for (const disable of [false, true]) {
+    const controller = new AbortController();
+    let closed = 0;
+    const surface = {
+      active: true, frame: {},
+      async readFrame(signal) {
+        assert.equal(signal, controller.signal);
+        if (disable) controller.abort();
+        else this.frame = {};
+        return { close() { closed++; } };
+      },
+    };
+    await assert.rejects(captureFrame(null, surface, controller.signal), disable ? { name: 'AbortError' } : /сменилась/);
+    assert.equal(closed, 1);
+  }
+});
 
 test('only the registered local archive can use the built-in ID and entry', () => {
   const local = bundledManifest('org.perspectivevtt.archive');

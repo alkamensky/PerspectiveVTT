@@ -1,3 +1,38 @@
+function freeze(source) {
+  const frame = document.createElement('canvas');
+  frame.width = source.width; frame.height = source.height;
+  frame.getContext('2d').drawImage(source, 0, 0);
+  return frame;
+}
+
+async function desktopFrame(surface, game, signal) {
+  // Hide the table HUD and open gallery, but leave the game's own UI intact.
+  document.documentElement.classList.add('archive-capturing');
+  let bytes;
+  try {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    signal.throwIfAborted();
+    if (game !== surface.frame) throw new Error('Сцена сменилась. Повтори снимок.');
+    bytes = await window.perspectiveDesktop.captureTable();
+  } finally { document.documentElement.classList.remove('archive-capturing'); }
+  return createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+}
+
+export async function captureFrame(canvas, surface, signal) {
+  signal.throwIfAborted();
+  if (!surface?.active) return freeze(canvas);
+  const game = surface.frame;
+  if (!game) throw new Error('Подожди, пока загрузится игровая сцена.');
+  const bitmap = globalThis.perspectiveDesktop?.captureTable
+    ? await desktopFrame(surface, game, signal)
+    : await surface.readFrame(signal);
+  try {
+    signal.throwIfAborted();
+    if (game !== surface.frame) throw new Error('Сцена сменилась. Повтори снимок.');
+    return freeze(bitmap);
+  } finally { bitmap.close(); }
+}
+
 export function pixelPoint(canvas, event) {
   const box = canvas.getBoundingClientRect();
   const scale = (value, size, display) => Math.max(0, Math.min(size, value * size / display));
