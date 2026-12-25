@@ -139,8 +139,11 @@ try {
   assert.deepEqual(after.rotation, before.rotation); assert.ok(after.width < before.width);
   await page.locator('#camera-reset').click();
   const token = saved.scenes.find(s => s.id === flatId).figures[0]; const point = await screenPoint(page, token.position);
-  await page.mouse.click(point.x, point.y); await page.locator('#selected-edit').click();
-  assert.equal(await page.locator('#object-follow').isVisible(), false);
+  await page.mouse.click(point.x, point.y);
+  await page.locator('#figure-actions').waitFor();
+  assert.equal(await page.locator('#handle-follow').isVisible(), false);
+  assert.equal(await page.locator('#handle-animation').isVisible(), false);
+  await page.locator('#selected-edit').click();
   await page.locator('#object-scale').fill('1.5'); await page.locator('#object-scale').dispatchEvent('change');
   await page.locator('#object-rotation').fill('45'); await page.locator('#object-rotation').dispatchEvent('change');
   await page.locator('#close-properties').click();

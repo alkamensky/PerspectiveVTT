@@ -45,6 +45,23 @@ export async function modelHandlesScenario({page,player,currentProject,waitSaved
     return {x:p.x,y:p.y};
   },f.id);
   await page.mouse.click(point.x,point.y);await page.locator('#handle-turn').waitFor();
+  const turn = page.locator('#handle-turn');
+  const box = await turn.boundingBox();
+  const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+  assert.equal(f.rotation, 0);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (const [px, degrees] of [[39, 15], [72, 30], [86, 30], [100, 33], [75, 30]]) {
+    await page.mouse.move(x + px, y);
+    await page.waitForFunction(value => document.getElementById('handle-scale-label').textContent === value, degrees + '°');
+    assert.equal(await turn.evaluate(button => button.classList.contains('is-detented')), degrees === 30);
+  }
+  await page.mouse.up();
+  await waitSaved(p => p.scenes.find(s => s.id === scene.id).figures.find(x => x.id === f.id).rotation === 30);
+  await player.waitForFunction(id => {
+    const world = window.BABYLON.EngineStore.Instances.find(e => e.getRenderingCanvas()?.id === 'render-canvas').scenes[0];
+    return Math.abs(world.getTransformNodeByName('figure:' + id).rotation.y - Math.PI / 6) < 1e-5;
+  }, f.id);
   await page.locator('#handle-lock').click();await page.locator('#handle-text').click();await page.locator('#token-text-input').fill('3D-страж');await page.locator('#token-text-form [type=submit]').click();
   await page.locator('#handle-visible').click();
   await waitSaved(p=>p.scenes.find(s=>s.id===scene.id).figures.find(x=>x.id===f.id).visible===false);

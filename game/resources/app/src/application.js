@@ -22,6 +22,7 @@ import { installMultiplayer } from './ui/multiplayer.js';
 import { createScenePicker } from './ui/scenePicker.js';
 import { createGridEditor } from './ui/gridEditor.js';
 import { createCharacters } from './ui/characters.js';
+import { createPackageRuntime } from './scenes/runtime.js';
 
 // Composition root: module dependencies are wired here, never through global functions.
 export async function startApplication({ initializeStorage = initializeFolderStorage, session = { role: 'gm', playerId: 'local-gm' }, room = null } = {}) {
@@ -34,11 +35,15 @@ export async function startApplication({ initializeStorage = initializeFolderSto
   if (!['gm', 'player'].includes(session.role) || typeof session.playerId !== 'string' || !session.playerId) throw new Error('Некорректная сессия.');
   const identity = Object.seal({ role: session.role, playerId: session.playerId });
   let extensions, multiplayer;
-  const commands = createCommands(state, method => { extensions?.changed(method); multiplayer?.capture(); });
+  const commands = createCommands(state, (method, result, patch) => { extensions?.changed(method); multiplayer?.capture(method, result, patch); });
   const feedback = createFeedback(state);
   const localPersist = feedback.persist;
-  feedback.persist = () => { multiplayer?.capture(); localPersist(); };
+  feedback.persist = () => {
+    if (!multiplayer?.connection?.applying) { multiplayer?.capture(); multiplayer?.connection?.flush(); }
+    localPersist();
+  };
   if (identity.role === 'player') document.body?.classList.add('room-player');
+  state.packages = createPackageRuntime({ state, commands, connection: () => multiplayer?.connection ?? room, persist: feedback.persist });
   installFolderLibrary({ state, notify: feedback.notify, flush: feedback.flush });
   const panels = createPanels({
     state,
@@ -128,16 +133,20 @@ export async function startApplication({ initializeStorage = initializeFolderSto
 
   state.view = new VTTView($('render-canvas'), {
     role: identity.role,
-    canTransform: id => identity.role === 'gm' || commands.figure(id)?.kind !== 'map-tile',
+    canTransform: id => identity.role === 'gm' || (!state.occupiedAvatars?.has(id) && commands.figure(id)?.kind !== 'map-tile'),
     onTransform: (id, patch) => commands.updateFigure(id, patch),
     onSelect: () => { selectionUI.renderSelection(); extensions?.selectionChanged(); },
+    onModelReady: selectionUI.refreshClips,
     onSelectionProjection: selectionUI.drawSelectionControls,
     onLabelsProjection: selectionUI.drawWorldLabels,
     onMoveEnd: () => feedback.persist(),
     onRotating: updateRotationField,
     onRotateEnd: () => { selectionUI.renderSelection(); feedback.persist(); },
     onError: message => feedback.notify(message, true),
-    onCameraState: () => { cameraUI.renderCameraControls(); extensions?.cameraChanged(); },
+    onCameraState: info => {
+      multiplayer?.connection?.selectAvatar(info.perspective === 'game' ? info.followId : null);
+      cameraUI.renderCameraControls(); extensions?.cameraChanged();
+    },
     onFollowTransform: updateRotationField,
     onTransformEnd: id => {
       if (commands.figure(id)) { feedback.persist(); selectionUI.renderSelection(); }
@@ -201,9 +210,9 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     refresh: () => { sceneController.renderSceneLabels(); if (!(document.activeElement instanceof HTMLInputElement)) selectionUI.renderSelection(); if (identity.role === 'gm') libraryUI.renderShelf(); },
     refreshCameraBlock: panels.refreshCameraBlock, extensions: () => extensions,
   });
-  state.view.dispose = () => { scenePicker.dispose(); multiplayer.dispose(); extensions.dispose(); disposeView(); };
+  state.view.dispose = () => { state.packages.dispose(); scenePicker.dispose(); selectionUI.dispose(); multiplayer.dispose(); extensions.dispose(); disposeView(); };
   tools.setTool('select');
-  if (!sessionStorage.getItem('hollowtable-0.5-welcome')) {
+  if (state.active.config.perspective !== 'package' && !sessionStorage.getItem('hollowtable-0.5-welcome')) {
     sessionStorage.setItem('hollowtable-0.5-welcome', '1');
     feedback.notify(state.view.is2d ? '2D: ЛКМ — токены, ПКМ — сдвиг карты, колесо — приближение.' : 'Обзор: WASD и колесо — движение, ЛКМ по полю — сдвиг, ПКМ — поворот взгляда.');
   }

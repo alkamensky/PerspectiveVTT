@@ -36,6 +36,38 @@ test('campaigns need no ruleset and isolate scenes, assets, extensions and room 
   assert.equal((await libraryB.folder.loadProject()).extensions, undefined);
 });
 
+test('the GM catalog migrates disabled web packages once without copying switches or campaign data', async t => {
+  const path = await fixture(t), store = await new CampaignStore(path).open();
+  const a = await store.create({ name: 'Первая' }), b = await store.create({ name: 'Вторая' });
+  const projectPath = id => join(store.get(id).libraryPath, 'project.json');
+  const project = JSON.parse(await readFile(projectPath(a.id), 'utf8'));
+  const manifest = { manifestVersion: 1, apiVersion: 1, id: 'test.weather', version: '1', name: 'Погода',
+    audience: 'gm', manifestUrl: 'https://modules.example.org/weather/manifest.json', entry: 'index.html', permissions: ['scene.read', 'camera'] };
+  const entry = { manifest, grants: ['camera'] };
+  project.extensions = [{ ...entry, enabled: false, extra: 'private' }, { ...entry, manifest: { ...manifest, id: 'invalid!' } }];
+  project.extensionData = { 'test.weather': 'private' };
+  await writeFile(projectPath(a.id), JSON.stringify(project));
+  const before = await readFile(projectPath(b.id), 'utf8');
+  const [migrated] = await store.modules();
+  assert.deepEqual(Object.keys(migrated), ['manifest', 'grants']);
+  assert.deepEqual(migrated.grants, ['camera']);
+  assert.equal(migrated.manifest.id, 'test.weather');
+  assert.equal(await readFile(projectPath(b.id), 'utf8'), before);
+  assert.equal(await readFile(projectPath(a.id), 'utf8'), JSON.stringify(project));
+  const added = { ...entry, manifest: { ...manifest, id: 'test.notes', name: 'Заметки' } };
+  await store.modules({ put: added });
+  const reopened = await new CampaignStore(path).open();
+  assert.deepEqual((await reopened.modules()).map(r => r.manifest.id), ['test.weather', 'test.notes']);
+  await assert.rejects(reopened.modules({ put: { ...added, grants: ['scene.write'] } }));
+  await assert.rejects(reopened.modules({ put: { ...entry, manifest: { ...manifest, manifestUrl: 'https://other.example/manifest.json' } } }));
+  await reopened.modules({ remove: 'test.weather' });
+  assert.deepEqual((await reopened.modules()).map(r => r.manifest.id), ['test.notes']);
+  assert.equal((await readFile(join(path, 'modules.json'), 'utf8')).includes('private'), false);
+  await writeFile(join(path, 'modules.json'), '{damaged');
+  await assert.rejects(reopened.modules({ put: added }));
+  assert.equal(await readFile(join(path, 'modules.json'), 'utf8'), '{damaged');
+});
+
 test('legacy campaigns are linked in place exactly once and metadata survives restart', async t => {
   const path = await fixture(t), legacy = join(path, 'assets', 'HOLLOWTABLE');
   const library = await openDefaultLibrary(legacy);

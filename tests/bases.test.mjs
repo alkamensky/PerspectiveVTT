@@ -2,6 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeBase, baseGeometry, baseCentre, connectedBase } from '../src/core/bases.js';
 
+test('model rotation defaults to zero and never rotates the footprint', () => {
+  const base = { shape: 'custom', cells: [[0, 0], [1, 0], [0, 1]] };
+  assert.equal(normalizeBase(base).modelRotation, 0);
+  assert.equal(normalizeBase({ modelRotation: 'invalid' }).modelRotation, 0);
+  assert.equal(normalizeBase({ modelRotation: 200 }).modelRotation, 180);
+  const turned = normalizeBase({ ...base, modelRotation: -75 });
+  assert.equal(turned.modelRotation, -75);
+  assert.deepEqual(baseGeometry(turned), baseGeometry(base));
+});
+
 test('miniature centre lies between two cells and at the area centroid for asymmetric footprints', () => {
   assert.deepEqual(baseCentre({ shape: 'custom', cells: [[0, 0], [1, 0]] }), { x: .5, z: 0 });
   assert.deepEqual(baseCentre({ shape: 'custom', cells: [[0, 0], [0, 1]], cellSize: 2 }), { x: 0, z: 1 });

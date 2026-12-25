@@ -36,8 +36,13 @@ export class BoardView {
     material.disableLighting = !!this.host.is2d;
     material.emissiveColor = this.host.is2d ? color('#c9d0d4') : B.Color3.Black();
     this.ground.material = material;
-    await this.setFloorTexture(this.host.config.imageId);
+    const floor = this.setFloorTexture(this.host.config.imageId);
 
+    if (this.host.isGame) {
+      if (resetView) this.host.camera.fitCamera();
+      await this.loadMaterials(floor);
+      return;
+    }
     if (this.host.is2d) {
       this.gridMaterial = flatGridMaterial(this.host);
       this.gridLines = makeFlatGrid(this.host, m.width, m.depth);
@@ -49,12 +54,18 @@ export class BoardView {
     this.gridLines.isPickable = false;
     this.gridLines.isVisible = this.host.config.showGrid !== false;
 
-    await this.setMap(this.host.config.mapId);
+    await this.loadMaterials(floor);
     if (resetView) this.host.camera.fitCamera();
   }
 
+  async loadMaterials(floor) {
+    const materials = Promise.all([floor, this.setMap(this.host.config.mapId)]);
+    if (this.host.callbacks.role === 'player') materials.catch(e => this.host.callbacks.onError?.(e.message));
+    else await materials;
+  }
+
   disposeBase() {
-    if (this.ground) { this.ground.material?.dispose(); this.ground.dispose(); this.ground = null; }
+    if (this.ground) { this.texture?.dispose(); this.ground.material?.dispose(); this.ground.dispose(); this.ground = null; }
     if (this.board) { this.board.material?.dispose(); this.board.dispose(); this.board = null; }
     if (this.gridLines) { this.gridLines.dispose(); this.gridLines = null; }
     this.gridMaterial?.dispose(); this.gridMaterial = null;
@@ -70,15 +81,17 @@ export class BoardView {
       material.diffuseTexture = null;
     }
     if (this.textureUrl) { URL.revokeObjectURL(this.textureUrl); this.textureUrl = null; }
-    material.diffuseColor = color('#c9d0d4');
+    material.diffuseColor = color(this.host.isGame ? '#233445' : '#c9d0d4');
     if (this.host.is2d) { material.emissiveTexture = null; material.emissiveColor = color('#c9d0d4'); }
     this.host.config.imageId = imageId || null;
     if (!imageId) return;
     const record = await getAsset(imageId);
+    if (this.ground?.material !== material || this.host.config.imageId !== imageId) return;
     if (!record) { this.host.callbacks.onError?.('Изображение карты не найдено в локальном хранилище.'); return; }
     const url = URL.createObjectURL(record.blob);
     this.textureUrl = url;
     const texture = new B.Texture(url, this.host.scene, false, !!this.host.is2d, B.Texture.TRILINEAR_SAMPLINGMODE);
+    this.texture = texture;
     texture.wrapU = B.Texture.CLAMP_ADDRESSMODE;
     texture.wrapV = B.Texture.CLAMP_ADDRESSMODE;
     material.diffuseColor = B.Color3.White();
@@ -97,6 +110,7 @@ export class BoardView {
   }
 
   async setMap(assetId) {
+    const request = this.mapRequest = {};
     if (this.mapEntry) {
       this.mapEntry.instance?.dispose();
       this.mapEntry.root.dispose(false, true);
@@ -106,6 +120,7 @@ export class BoardView {
     if (!assetId || this.host.is2d) return;
     try {
       const container = await this.host.models.getContainer(assetId);
+      if (request !== this.mapRequest) return;
       const instance = container.instantiateModelsToScene(name => `map:${name}`, false, { doNotInstantiate: true });
       const mapRoot = new B.TransformNode('map_root', this.host.scene);
       for (const node of instance.rootNodes) node.parent = mapRoot;
@@ -125,12 +140,14 @@ export class BoardView {
       for (const group of instance.animationGroups) group.stop();
       this.mapEntry = { root: mapRoot, instance };
     } catch (err) {
-      this.host.config.mapId = null;
+      if (request !== this.mapRequest) return;
+      if (this.host.callbacks.role !== 'player') this.host.config.mapId = null;
       this.host.callbacks.onError?.(`Не удалось загрузить 3D-карту: ${err.message}`);
     }
   }
 
   dispose() {
+    this.mapRequest = null;
     this.disposeBase();
     if (this.mapEntry) { this.mapEntry.instance?.dispose(); this.mapEntry.root.dispose(); this.mapEntry = null; }
   }

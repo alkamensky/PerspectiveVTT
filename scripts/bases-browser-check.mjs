@@ -1,4 +1,15 @@
 import assert from 'node:assert/strict';
+import { dirname, join } from 'node:path';
+
+async function checkRotation(page, id, degrees) {
+  return page.evaluate(({ id, degrees }) => {
+    const scene = window.BABYLON.EngineStore.Instances.flatMap(engine => engine.scenes).find(s => s.getMeshByName('base:' + id));
+    const base = scene.getMeshByName('base:' + id);
+    const model = scene.getTransformNodeByName('miniature:' + id);
+    if (Math.abs(model.rotation.y - degrees * Math.PI / 180) > 1e-6) throw new Error('Wrong model angle');
+    return { mesh: base.uniqueId, matrix: Array.from(base.computeWorldMatrix(true).m) };
+  }, { id, degrees });
+}
 
 export async function checkBases(page, screenshotPath) {
   const project = await page.evaluate(async () => (await import('/src/storage.js')).loadProject());
@@ -32,6 +43,13 @@ export async function checkBases(page, screenshotPath) {
   await page.getByRole('button', { name: 'Клетка 0, 1', exact: true }).click();
   await page.locator('#base-thickness').fill('.24'); await page.locator('#base-thickness').press('Tab');
   await page.waitForFunction(() => window.BABYLON.EngineStore.Instances.some(engine => engine.getRenderingCanvas()?.id === 'base-preview-canvas' && engine.scenes.some(scene => scene.getMeshByName('base:base-editor-miniature'))));
+  const preview = 'base-editor-miniature';
+  const angle = page.locator('#base-model-rotation');
+  const shot = name => page.screenshot({ path: join(dirname(screenshotPath), name + '.png') });
+  const surface = await checkRotation(page, preview, 0);
+  await shot('base-before');
+  await angle.fill('90');
+  assert.deepEqual(await checkRotation(page, preview, 90), surface);
   await page.screenshot({ path: screenshotPath });
   await page.locator('#base-texture-input').setInputFiles({ name: 'base-finish.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aY/8AAAAASUVORK5CYII=', 'base64') });
   await page.getByText('Своя текстура', { exact: true }).waitFor();
@@ -42,9 +60,15 @@ export async function checkBases(page, screenshotPath) {
     const material = scene.getMeshByName('base:' + id)?.material;
     return material?.diffuseTexture?.name.startsWith('blob:') && material.diffuseTexture.isReady();
   }, original.id);
+  await checkRotation(page, original.id, 90);
+  await shot('base-applied');
   await page.locator('#object-base-editor').click();
+  assert.equal(await angle.inputValue(), '90');
+  await page.locator('#base-reset-rotation').click();
+  assert.equal(await angle.inputValue(), '0');
   await page.locator('#base-thickness').fill('.5'); await page.locator('#base-thickness').press('Tab');
   await page.locator('#base-editor-cancel').click();
+  await checkRotation(page, original.id, 90);
   await page.locator('#object-base-enabled').uncheck();
   assert.equal(await page.evaluate(id => window.BABYLON.EngineStore.Instances.flatMap(engine => engine.scenes).some(scene => scene.getMeshByName('base:' + id)), original.id), false);
   await page.locator('#object-base-enabled').check();
@@ -56,7 +80,11 @@ export async function checkBases(page, screenshotPath) {
   const base = saved.scenes[0].figures.find(figure => figure.id === original.id).base;
   assert.equal(base.grid, 'hex'); assert.equal(base.cells.length, 3); assert.equal(base.height, .24); assert.ok(base.textureId);
   assert.equal(saved.scenes[0].figures.length, project.scenes[0].figures.length);
-  await page.reload(); await page.getByText('Первая экспедиция', { exact: true }).first().waitFor();
+  assert.equal(base.modelRotation, 90);
+  await page.reload();
+  await page.waitForFunction(id => window.BABYLON?.EngineStore.Instances.flatMap(engine => engine.scenes).some(s => s.getMeshByName('base:' + id)), original.id);
+  await checkRotation(page, original.id, 90);
+  await shot('base-restored');
   const restored = await page.evaluate(async id => (await (await import('/src/storage.js')).loadProject()).scenes[0].figures.find(figure => figure.id === id).base, original.id);
   assert.deepEqual(restored, base);
   console.log('Base browser checks passed: enable, live 3D editor, connected hex shape, custom texture, duplicate/delete and reload persistence.');

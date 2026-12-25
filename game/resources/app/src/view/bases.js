@@ -26,7 +26,10 @@ export class BaseView {
   }
   sync(entry) {
     const base = entry.record.base ? normalizeBase(entry.record.base) : null;
-    const key = JSON.stringify(base);
+    // Turning the miniature leaves the footprint and its texture intact.
+    const { modelRotation, ...surface } = base || {};
+    entry.miniature.rotation.y = base?.enabled ? modelRotation * Math.PI / 180 : 0;
+    const key = JSON.stringify(surface);
     if (key === entry.baseKey) return;
     this.disposeEntry(entry); entry.baseKey = key; entry.baseBounds = null;
     entry.miniature.position.y = base?.enabled ? base.height : 0;
