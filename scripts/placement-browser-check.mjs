@@ -52,6 +52,7 @@ export async function dragModelFromLibrary(page, expectedCount) {
 }
 
 export async function checkShelfCancellation(page) {
+  await page.locator('#selected-edit').click();
   await page.locator('#selected-dismiss').click();
   if (await page.locator('[data-category=characters]').getAttribute('aria-pressed') !== 'true') await page.locator('[data-category=characters]').click();
   const source = page.getByRole('button', { name: 'Фигурка', exact: true });
@@ -69,10 +70,15 @@ export async function checkShelfCancellation(page) {
     }, before);
   }
   await begin();
-  await page.mouse.move(400, 180, { steps: 10 }); await page.mouse.move(401, 181);
+  await page.screenshot({path:'artifacts/figure-menu/placement-drag.jpg'});
+  const outside = await page.locator('#camera-reset').boundingBox();
+  await page.mouse.move(outside.x + 10, outside.y + 10, { steps: 10 });
+  await page.mouse.move(outside.x + 11, outside.y + 11);
+  await page.screenshot({path:'artifacts/figure-menu/placement-away.jpg'});
   assert.equal((await roots(page)).length, before.length, 'Preview hides when cursor leaves surface');
   await page.mouse.up();
   assert.equal((await roots(page)).length, before.length, 'Invalid drop leaves no object');
+  await page.screenshot({path:'artifacts/figure-menu/placement-return.jpg'});
   await begin();
   await page.keyboard.press('Escape'); await page.mouse.up();
   assert.equal((await roots(page)).length, before.length, 'Escape removes temporary model');

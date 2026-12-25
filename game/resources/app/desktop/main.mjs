@@ -44,6 +44,17 @@ handle('campaigns:update', (id, input) => store.update(id, input));
 handle('campaigns:open', id => openCampaign(id));
 handle('campaigns:home', () => returnToMenu(), false);
 handle('campaigns:import', () => importCampaign());
+handle('modules:list', () => store.modules(), false);
+handle('modules:put', entry => store.modules({ put: entry }), false);
+handle('modules:remove', id => store.modules({ remove: id }), false);
+// The trusted table can read its own composited viewport, including the
+// sandboxed game. No display picker, OS capture or access from subframes.
+handle('desktop:capture-table', async () => {
+  if (mainWindow === menuWindow || switching || quitting) throw new Error('Сначала открой игровую сцену.');
+  const image = await mainWindow.webContents.capturePage();
+  if (image.isEmpty()) throw new Error('Не удалось получить кадр игровой сцены.');
+  return image.toPNG();
+}, false);
 
 async function saveSettings(next) {
   await writeFile(settingsFile + '.tmp', JSON.stringify(next, null, 2));

@@ -70,6 +70,7 @@ async function createPreview(item) {
 }
 
 export function attachPreview(target, item, isCurrent = () => true, retried = false) {
+  if (item.config?.perspective === 'package') return;
   const key = item.figures ? JSON.stringify(item) : JSON.stringify([item.id || item.builtin, item.base || null, item.modelSize || null]);
   if (!cache.has(key)) {
     const pending = queue.then(() => isCurrent() ? createPreview(item) : null).catch(() => null);

@@ -1,4 +1,5 @@
 import { stat } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import { resolve, join } from 'node:path';
 import { NodeDirectory } from './directory.mjs';
 import { FolderLibrary } from '../src/storage/folder.js';
@@ -56,9 +57,12 @@ export async function serveLibrary(request, response, url, library) {
       const record = await folder.getAsset(decodeURIComponent(route.slice(7)));
       if (!record) throw httpError(404, 'Материал не найден.');
       response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-      response.end(Buffer.from(await record.blob.arrayBuffer()));
+      await pipeline(record.blob.stream(), response);
     } else if (route === 'verify' && request.method === 'POST') { await folder.verify(); json(response, { verified: true }); }
     else throw httpError(404, 'Unknown library endpoint');
-  } catch (error) { json(response, { error: error.message }, error.status || 400); }
+  } catch (error) {
+    if (response.headersSent) response.destroy();
+    else json(response, { error: error.message }, error.status || 400);
+  }
   return true;
 }

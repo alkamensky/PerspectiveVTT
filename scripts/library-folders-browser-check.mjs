@@ -4,8 +4,10 @@ export async function checkLibraryFolders(page, screenshotPath) {
   await page.setViewportSize({ width: 1440, height: 960 });
   if (await page.locator('#library-backdrop').isHidden()) await page.locator('#dock-library').click();
   await page.locator('[data-library-category=scenes]').click();
-  page.once('dialog', dialog => dialog.accept('Лансер'));
   await page.locator('.folder-create').click();
+  const name = page.getByRole('textbox', { name: 'Название папки' });
+  await name.fill('Лансер');
+  await name.press('Enter');
   const folder = page.getByRole('button', { name: 'Папка Лансер', exact: true });
   await folder.waitFor();
   const folderId = await folder.getAttribute('data-folder-id');

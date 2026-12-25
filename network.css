@@ -12,6 +12,7 @@
 #network-indicator { display:block; font-size:11px; color:#a6c7df; padding-top:4px; }
 #network-status,#room-join-status { min-height:24px; color:#f2bb79; overflow-wrap:anywhere; }
 #network-members { padding:12px 0; display:grid; gap:8px; }
+#network-model-size { margin:12px 0; padding:9px 12px; border-left:3px solid #61beaf; background:#1b3441; color:#d5eee9; font-size:13px; font-variant-numeric:tabular-nums; }
+#network-model-size[data-warning="true"] { border-color:#f2bb79; color:#f2bb79; }
 #network-backdrop,#room-join-backdrop { z-index:37; }
-body.room-player .bottom-area,body.room-player #toggle-grid,body.room-player #toggle-snap,body.room-player #object-visible { display:none; }
-body.room-player #object-visible + label { display:none; }
+body.room-player .bottom-area,body.room-player #toggle-grid,body.room-player #toggle-snap { display:none; }

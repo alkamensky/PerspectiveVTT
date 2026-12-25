@@ -60,6 +60,7 @@ export function createExtensionAPI({ state, commands, session, persist, notify, 
     }
     if (method === 'figures.add') {
       allow('scene.write', true); busy(); scene();
+      if (scene().config.perspective === 'package') throw new Error('В ZIP-сцене нет стола для фигурок.');
       const position = args.position || { x: 0, y: 0, z: 0 };
       const f = makeFigure(args.assetId ? 'glb' : 'stock', string(args.name || 'Миниатюра'), position, args.assetId || null, args.category === 'props' ? 'props' : 'characters');
       Object.assign(f, patchFigure({ ...Object.fromEntries(Object.entries(args).filter(([key]) => !['assetId', 'category'].includes(key))), position }));
@@ -87,13 +88,15 @@ export function createExtensionAPI({ state, commands, session, persist, notify, 
       allow('scene.manage', true); busy();
       if (Object.keys(args).some(k => !['name', 'config'].includes(k))) throw new Error('Неизвестное поле сцены.');
       const config = { ...scene().config };
+      if (config.perspective === 'package' && args.config) throw new Error('Параметры ZIP-сцены задаёт её автор.');
       if (args.config) {
         if (Object.keys(args.config).some(k => !['cols', 'rows', 'grid', 'snap', 'showGrid', 'perspective'].includes(k))) throw new Error('Неизвестный параметр поля.');
-        if ('perspective' in args.config && !['2d', '3d'].includes(args.config.perspective)) throw new Error('Неизвестный вид сцены.');
+        if ('perspective' in args.config && !['2d', '3d', 'game'].includes(args.config.perspective)) throw new Error('Неизвестный вид сцены.');
         for (const k of ['cols', 'rows']) if (k in args.config) { number(args.config[k], 2, 100); if (!Number.isInteger(args.config[k])) throw new Error('Размер поля должен быть целым.'); }
         if ('grid' in args.config && !['square', 'hex'].includes(args.config.grid)) throw new Error('Неизвестная сетка.');
         for (const k of ['snap', 'showGrid']) if (k in args.config && typeof args.config[k] !== 'boolean') throw new Error('Нужно логическое значение.');
         Object.assign(config, args.config);
+        if (config.perspective === 'game') { config.snap = false; config.showGrid = false; }
       }
       const name = 'name' in args ? string(args.name) : scene().name;
       state.uiBusy = true;

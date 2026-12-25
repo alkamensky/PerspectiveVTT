@@ -4,8 +4,106 @@ import { RoomStorage } from '../src/network/storage.js';
 import { RoomConnection } from '../src/network/client.js';
 import { diffProject } from '../src/network/protocol.js';
 import { makeScene, makeFigure } from '../src/core/project.js';
+import { uploadSceneAssets } from '../src/ui/multiplayer.js';
+
+test('one stalled or failed upload does not starve other files or a newly opened scene', async () => {
+  const scene = project().scenes[0];
+  scene.figures.push(makeFigure('glb', 'Second', { x: 2, z: 0 }, 'missing'));
+  scene.figures.push(makeFigure('glb', 'Third', { x: 2, z: 0 }, 'third'));
+  const connection = { canonical: { activeId: scene.id, scenes: [scene] }, catalog: [], connected: true };
+  const started = [], failed = [], gate = Promise.withResolvers();
+  const job = uploadSceneAssets(connection, new Set(), async id => {
+    started.push(id);
+    if (id === 'file') await gate.promise;
+    if (id === 'missing') throw new Error('test failure');
+    if (id === 'third') connection.canonical.scenes[0].figures = [makeFigure('glb', 'Next', { x: 0, z: 0 }, 'new')];
+  }, e => failed.push(e.message));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, ['file', 'missing', 'third', 'new']);
+  gate.resolve(); await job;
+  assert.deepEqual(failed, ['test failure']);
+});
 
 function project() { const s = makeScene('Test'); s.figures = [makeFigure('stock', 'Shared', { x: .5, y: 0, z: .5 }, 'file')]; return { version: 1, activeId: s.id, scenes: [s] }; }
+test('only visible files are uploaded, including replacements for originals in old rooms', async () => {
+  const canonical = project();
+  canonical.scenes[0].figures.push({ ...makeFigure('glb', 'Secret', { x: 0, z: 0 }, 'secret'), visible: false });
+  const connection = { canonical, catalog: [{ id: 'file', delivery: 'legacy' }], connected: true };
+  const sent = [], uploaded = new Set();
+  const send = () => uploadSceneAssets(connection, uploaded, async id => sent.push(id), assert.fail);
+  await send();
+  assert.deepEqual(sent, ['file']);
+  canonical.scenes[0].figures[1].visible = true;
+  await send();
+  assert.deepEqual(sent, ['file', 'secret']);
+});
+
+test('a late room model, legacy original and placeholder do not block the three player download slots', async t => {
+  const canonical = project();
+  const assets = ['file', 'a', 'b', 'c', 'd', 'marker'].map(id => ({ id }));
+  canonical.scenes[0].figures = assets.map(a => makeFigure('glb', 'Test', { x: 0, z: 0 }, a.id));
+  const storage = new RoomStorage({ base: 'http://localhost', id: 'test', token: 'test', canonical });
+  const original = globalThis.fetch, gate = Promise.withResolvers(), requests = [];
+  t.after(() => { globalThis.fetch = original; storage.dispose(); });
+  globalThis.fetch = async url => {
+    requests.push(url.split('/').pop());
+    await gate.promise;
+    return { ok: true, blob: async () => new Blob(['copy']) };
+  };
+  assets[0].delivery = 'legacy'; assets[5].delivery = 'placeholder';
+  storage.update(assets, canonical);
+  const all = Promise.all(assets.map(a => storage.getAsset(a.id)));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, ['a', 'b', 'c']);
+  storage.update([{ id: 'file', delivery: 'compact' }, ...assets.slice(1)], canonical);
+  gate.resolve();
+  const result = await all;
+  assert.equal(result[0].delivery, 'compact');
+  assert.equal(result[5].delivery, 'placeholder');
+  assert.deepEqual(requests, ['a', 'b', 'c', 'd', 'file']);
+});
+
+test('a long drag waiting for acknowledgement sends the latest pose in one operation', t => {
+  const initial = project(), state = { project: structuredClone(initial) };
+  const connection = new RoomConnection({ base: 'http://localhost' }, { project: initial, session: { role: 'player' } });
+  t.after(() => connection.dispose());
+  connection.attach({ state, apply: p => { state.project = p; } });
+  const f = state.project.scenes[0].figures[0];
+  for (let i = 1; i <= 600; i++) {
+    f.position.x = i / 100;
+    if (i % 3 === 0) f.rotation = i / 10;
+    connection.capture();
+  }
+  const sent = [];
+  connection.ws = { send: text => sent.push(JSON.parse(text)), close() {} };
+  connection.connected = true; connection.flush();
+  assert.equal(sent[0].operations.length, 1);
+  assert.deepEqual(sent[0].operations[0].patch, { position: { x: 6, y: 0, z: .5 }, rotation: 60 });
+  assert.equal(connection.pending.length, 0);
+});
+
+test('drag previews skip the acknowledgement queue and leave a reliable final position', t => {
+  const initial = project(), state = { project: structuredClone(initial) };
+  const connection = new RoomConnection({ base: 'http://localhost' }, { project: initial, session: { role: 'player' } });
+  t.after(() => connection.dispose());
+  connection.attach({ state, apply: p => { state.project = p; } });
+  const sent = [];
+  connection.ws = { readyState: 1, bufferedAmount: 0, send: text => sent.push(JSON.parse(text)), close() {} };
+  connection.connected = connection.motionEnabled = true;
+  const f = state.project.scenes[0].figures[0];
+  f.name = 'New'; connection.capture(); connection.flush();
+  f.position.x = 2;
+  connection.capture('updateFigure', f, { position: f.position });
+  assert.equal(sent[1]?.type, 'motion');
+  assert.equal(sent[1].position.x, 2);
+  f.position.x = 4;
+  connection.capture('updateFigure', f, { position: f.position });
+  connection.apply();
+  assert.equal(state.project.scenes[0].figures[0].position.x, 4);
+  assert.equal(connection.pending.length, 1);
+  assert.equal(connection.pending[0].patch.position.x, 4);
+});
+
 test('room storage shares in-flight blob downloads, uses no-store and releases old scene resources', async t => {
   const connection = { base: 'http://localhost:5180', id: 'room', token: 'player-token', canonical: project() };
   const storage = new RoomStorage(connection); const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; storage.dispose(); });

@@ -1,5 +1,53 @@
 import { $ } from './dom.js';
-import { dragRotation, dragScale } from '../core/detents.js';
+import { createDisclosure } from './disclosure.js';
+import { dragRotation, dragScale, ROTATION_INTERVAL } from '../core/detents.js';
+
+export function createClipMenu({ state, selectedRecord, notify, refreshCameraBlock }) {
+  const trigger = $('handle-animation'), list = $('figure-clips');
+  let owner = null, names = [];
+  const menu = createDisclosure({
+    id: 'clips', root: $('clip-picker'), trigger, panel: list,
+    onOpen: () => list.children[0]?.focus?.({ preventScroll: true }),
+    onChange: open => { state.clipMenu = open; refreshCameraBlock(); },
+  });
+  function close() { if (!list.hidden) menu.close(); }
+  function play(id, index) {
+    menu.close(true);
+    if (id !== selectedRecord()?.id || !state.view.playAnimation(id, index)) notify('Анимация недоступна.', true);
+  }
+  function update(fig) {
+    const clips = fig && !state.view.is2d ? state.view.animationNames(fig.id) : [];
+    if (owner === fig?.id && names.length === clips.length && names.every((name, i) => name === clips[i])) return;
+    close();
+    owner = fig?.id;
+    names = clips;
+    trigger.hidden = !clips.length;
+    list.replaceChildren();
+    const labels = clips.map((name, i) => {
+      // Babylon prefixes cloned animation groups with the instance ID.
+      const label = name.startsWith(fig.id + ':') ? name.slice(fig.id.length + 1) : name;
+      return label.trim() || 'Анимация ' + (i + 1);
+    });
+    trigger.title = labels.length === 1 ? 'Запустить «' + labels[0] + '»' : 'Анимации';
+    trigger.setAttribute('aria-label', trigger.title);
+    const seen = new Map();
+    labels.forEach((label, index) => {
+      const button = document.createElement('button');
+      const n = (seen.get(label) || 0) + 1;
+      seen.set(label, n);
+      button.textContent = button.title = n === 1 ? label : label + ' (' + n + ')';
+      button.onclick = () => play(fig.id, index);
+      list.append(button);
+    });
+  }
+  trigger.onclick = () => {
+    update(selectedRecord());
+    if (!names.length) return;
+    if (names.length === 1) play(owner, 0);
+    else menu.toggle();
+  };
+  return { update, close, dispose: menu.dispose };
+}
 
 export function installSelectionHandles({ state, commands, selectedRecord, renderSelection, changeSelectedScale, persist, refreshCameraBlock }) {
   let drag = null, textId = null;
@@ -17,7 +65,7 @@ export function installSelectionHandles({ state, commands, selectedRecord, rende
       const fig = selectedRecord(); if (event.button !== 0 || !fig) return;
       event.preventDefault(); event.stopPropagation();
       drag = { id: fig.id, pointer: event.pointerId, button, x: event.clientX, y: event.clientY, rotation: fig.rotation || 0, scale: fig.scale || 1, changed: false };
-      state.handleReadout = type === 'rotate' ? `${Math.round(fig.rotation || 0)}°` : `${Math.round(fig.scale * 100)}%`;
+      state.handleReadout = type === 'rotate' ? `${dragRotation(drag.rotation, 0)}°` : `${Math.round(fig.scale * 100)}%`;
       button.setPointerCapture(event.pointerId); button.classList.add('is-dragging');
     };
     button.onpointermove = event => {
@@ -27,9 +75,9 @@ export function installSelectionHandles({ state, commands, selectedRecord, rende
       event.preventDefault(); drag.changed = true;
       if (type === 'rotate') {
         const value = dragRotation(drag.rotation, dx);
-        state.view.updateItem(commands.updateFigure(drag.id, {rotation: Math.round(value * 10000) / 10000}));
-        state.handleReadout = `${Number(value.toFixed(1))}°`;
-        button.classList.toggle('is-detented', Math.abs(value / 15 - Math.round(value / 15)) < .00001);
+        if (value !== selectedRecord().rotation) state.view.updateItem(commands.updateFigure(drag.id, { rotation: value }));
+        state.handleReadout = `${value}°`;
+        button.classList.toggle('is-detented', value % ROTATION_INTERVAL === 0);
       } else {
         const value = dragScale(drag.scale, dx * direction);
         changeSelectedScale(value, true); state.handleReadout = `${Number((value * 100).toFixed(1))}%`;
@@ -41,7 +89,7 @@ export function installSelectionHandles({ state, commands, selectedRecord, rende
     button.onkeydown = event => {
       const fig = selectedRecord(); if (!fig || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
       event.preventDefault(); const sign = ['ArrowRight','ArrowUp'].includes(event.key) ? 1 : -1;
-      if (type === 'rotate') state.view.updateItem(commands.updateFigure(fig.id, {rotation: ((fig.rotation + sign * (event.shiftKey ? 15 : 1)) % 360 + 360) % 360}));
+      if (type === 'rotate') state.view.updateItem(commands.updateFigure(fig.id, {rotation: ((Math.round(fig.rotation || 0) + sign * (event.shiftKey ? 15 : 1)) % 360 + 360) % 360}));
       else changeSelectedScale(fig.scale + sign * .01);
       renderSelection(); persist();
     };
