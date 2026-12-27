@@ -110,7 +110,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     renderShelf: (...args) => libraryUI.renderShelf(...args),
     renderLibrary: (...args) => libraryUI.renderLibrary(...args),
   });
-  const tools = createTools({ state });
+  const tools = createTools({ state, connection: () => multiplayer?.connection ?? room, notify: feedback.notify });
   state.characterManager = createCharacters({ state, persist: feedback.persist, notify: feedback.notify,
     refresh: async () => { await libraryUI.renderShelf(); if (!$('library-backdrop').hidden) await libraryUI.renderLibrary(); },
     importFile: (...args) => assetController.importFile(...args), openBaseEditor: baseEditor.open });
@@ -131,6 +131,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     canTransform: id => identity.role === 'gm' || commands.figure(id)?.kind !== 'map-tile',
     onTransform: (id, patch) => commands.updateFigure(id, patch),
     onSelect: () => { selectionUI.renderSelection(); extensions?.selectionChanged(); },
+    onTableFrame: tools.frame,
     onSelectionProjection: selectionUI.drawSelectionControls,
     onLabelsProjection: selectionUI.drawWorldLabels,
     onMoveEnd: () => feedback.persist(),
@@ -175,7 +176,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     activateAsset: (...args) => assetController.activateAsset(...args),
     currentPlacement: (...args) => sceneController.currentPlacement(...args),
     rotateSelected: (...args) => selectionUI.rotateSelected(...args),
-    installRuler: (...args) => tools.installRuler(...args),
+    installTableTools: tools.install,
     closeAdd: assetAdd.closeAdd,
   });
   assetAdd.install();
@@ -201,7 +202,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     refresh: () => { sceneController.renderSceneLabels(); if (!(document.activeElement instanceof HTMLInputElement)) selectionUI.renderSelection(); if (identity.role === 'gm') libraryUI.renderShelf(); },
     refreshCameraBlock: panels.refreshCameraBlock, extensions: () => extensions,
   });
-  state.view.dispose = () => { scenePicker.dispose(); multiplayer.dispose(); extensions.dispose(); disposeView(); };
+  state.view.dispose = () => { tools.dispose(); scenePicker.dispose(); multiplayer.dispose(); extensions.dispose(); disposeView(); };
   tools.setTool('select');
   if (!sessionStorage.getItem('hollowtable-0.5-welcome')) {
     sessionStorage.setItem('hollowtable-0.5-welcome', '1');

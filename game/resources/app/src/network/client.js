@@ -14,7 +14,40 @@ export class RoomConnection {
     this.storage = new RoomStorage(this); this.storage.update(this.catalog, this.canonical);
     this.listeners = new Set(); this.backoff = 500;
   }
-  status(message) { this.message = message; for (const fn of this.listeners) fn(this); }
+  resetTable({ sceneId, marks, selections } = {}) {
+    this.table = { sceneId, marks: marks || [], selections: new Map(selections), signals: new Map(), revision: 0 };
+  }
+  sendTable(message) {
+    if (!this.connected || this.ws.readyState !== 1) return false;
+    if (message.type === 'signal' && message.kind && this.ws.bufferedAmount > 65536) return false;
+    this.ws.send(JSON.stringify(message));
+    return true;
+  }
+  receiveTable(message) {
+    const table = this.table;
+    if (!table || table.sceneId !== message.sceneId) return;
+    const { type, from, id } = message;
+    if (type === 'signal') {
+      if (message.kind) table.signals.set(from, { ...message, expires: performance.now() + 3500 });
+      else table.signals.delete(from);
+    } else if (type === 'selection') {
+      table.selections.delete(from);
+      if (id) table.selections.set(from, id);
+    } else if (type === 'mark') table.marks.push(message.mark);
+    else table.marks = table.marks.filter(m => m.id !== id);
+    table.revision++;
+  }
+  status(message) {
+    if (this.table) {
+      for (const map of [this.table.signals, this.table.selections]) {
+        for (const id of map.keys()) if (!this.connected || !this.members.some(m => m.id === id)) {
+          map.delete(id);
+          this.table.revision++;
+        }
+      }
+    }
+    this.message = message; for (const fn of this.listeners) fn(this);
+  }
   connect() {
     if (this.closed) return;
     const url = new URL('/socket', this.base); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -24,9 +57,16 @@ export class RoomConnection {
       if (this.ws !== ws || this.closed) return;
       const message = JSON.parse(data);
       if (message.type === 'snapshot') {
+        this.resetTable(message.table);
         this.connected = true; this.backoff = 500; this.canonical = clone(message.project); this.revision = message.revision;
         this.members = message.members; this.catalog = message.assets; this.storage.update(this.catalog, this.canonical);
         this.apply(); this.status('В комнате'); if (this.inFlight) ws.send(JSON.stringify({ type: 'operations', ...this.inFlight })); else this.flush();
+      } else if (message.type === 'table') {
+        this.resetTable(message);
+      } else if (['signal', 'selection', 'mark', 'erase'].includes(message.type)) {
+        this.receiveTable(message);
+      } else if (message.type === 'members') {
+        this.members = message.members; this.status('В комнате');
       } else if (message.type === 'patch') {
         if (message.revision < this.revision) return;
         applyOperations(this.canonical, message.operations); this.revision = message.revision;
@@ -35,6 +75,7 @@ export class RoomConnection {
         if (this.inFlight?.id === message.id) this.inFlight = null;
         clearTimeout(this.ackTimer); this.ackTimer = null; this.flush();
       } else if (message.type === 'error') {
+        if (!message.id) { this.onError?.(message.message); return; }
         if (message.id === this.inFlight?.id) this.inFlight = null;
         this.onError?.(message.message); this.apply(); this.flush();
       }
