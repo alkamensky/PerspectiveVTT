@@ -131,6 +131,29 @@ test('space background is shared across scenes, follows camera and never becomes
   assert.equal(sky.isDisposed(), true);
 });
 
+test('right-drag keeps north up and east right on a 2D table across camera rounding boundaries', async () => {
+  const { state, view, canvas } = fixture();
+  try {
+    canvas.clientWidth = 1280; canvas.clientHeight = 800;
+    await view.configure({ ...state.active.config, perspective: '2d', cols: 24, rows: 16 }, true);
+    // Reproduce Firefox's tiny negative Z component when looking straight down.
+    view.scene.activeCamera.rotation.x += Number.EPSILON;
+    const viewport = new Babylon.Viewport(0, 0, 1280, 800);
+    const point = new Babylon.Vector3(2.3, 0, 2.3);
+    const pointer = (type, x, y) => canvas.dispatchEvent(Object.assign(new Event(type),
+      { pointerId: 7, button: 2, buttons: type === 'pointerup' ? 0 : 2, clientX: x, clientY: y }));
+    pointer('pointerdown', 560, 280);
+    for (let i = 1; i <= 96; i++) {
+      pointer('pointermove', 560 + i, 280 + 2 * i);
+      view.scene.updateTransformMatrix();
+      const p = Babylon.Vector3.Project(point, Babylon.Matrix.Identity(), view.scene.getTransformMatrix(), viewport);
+      assert.ok(Math.abs(p.x - (740 + i)) < .001 && Math.abs(p.y - (300 + 2 * i)) < .001,
+        `Map point jumped to (${p.x}, ${p.y}) on step ${i}`);
+    }
+    pointer('pointerup', 656, 472);
+  } finally { view.dispose(); }
+});
+
 test('2D uses an orthographic camera, pans and zooms without tilt, and represents GLB figures without loading their models', async () => {
   const { state, view } = fixture();
   try {

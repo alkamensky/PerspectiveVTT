@@ -14,6 +14,8 @@ export class CameraController {
     this.flatCamera = new B.FreeCamera('flat-table', new B.Vector3(0, 100, 0), host.scene);
     this.flatCamera.mode = B.Camera.ORTHOGRAPHIC_CAMERA;
     this.flatCamera.rotation.x = Math.PI / 2;
+    // Looking straight down (-Y), use map north (+Z) as screen up. World up is parallel to the view.
+    this.flatCamera.upVector.set(0, 0, 1);
     this.flatCamera.minZ = .1; this.flatCamera.maxZ = 2000;
     this.flatSpan = 20;
     this.host.scene.activeCamera = this.freeCamera;
