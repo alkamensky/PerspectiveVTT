@@ -39,6 +39,7 @@ test('drag preview follows snapped surface positions without changing project un
   assert.equal(saved.length, 1); assert.equal(context.saves(), 1);
   assert.deepEqual(saved[0].position, point);
   assert.equal(saved[0].id, state.view.selectedId);
+  assert.equal('placementPreview' in saved[0], false);
 });
 
 test('invalid surface hides preview and dropping outside does not use a default position', async () => {
@@ -47,6 +48,7 @@ test('invalid surface hides preview and dropping outside does not use a default 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(placement.move(-1, 20), null);
   assert.equal([...entries.values()][0].visible, false);
+  assert.equal([...entries.values()][0].placementPreview, true);
   assert.equal(await placement.finish(-1, 20), false);
   assert.equal(entries.size, 0); assert.equal(saved.length, 0);
 });

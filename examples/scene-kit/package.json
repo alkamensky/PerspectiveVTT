@@ -1,0 +1,14 @@
+{
+  "name": "perspective-vtt-scene-kit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.2",
+    "three": "0.180.0",
+    "vite": "^7.3.0"
+  }
+}

@@ -1,11 +1,51 @@
 import { assetReferences } from './protocol.js';
+import { roomFetch } from './room-http.js';
 
-// No IndexedDB, Cache API or disk library: only this scene's in-memory blobs.
+// The active scene owns requests and metadata. Only completed bytes survive
+// a scene change, scoped to this connection and never persisted by the app.
 export class RoomStorage {
-  constructor(connection) { this.connection = connection; this.assets = new Map(); this.cache = new Map(); this.waiters = new Set(); }
+  active = 0;
+  queue = [];
+  progress = 0;
+  assets = new Map();
+  cache = new Map();
+  waiters = new Set();
+  refs = new Set();
+  #blobs = new Map();
+  #bytes = 0;
+  #disposed = false;
+  constructor(connection, budget = 512 * 1024 ** 2) {
+    this.connection = connection;
+    this.budget = budget;
+  }
+  #remember(hash, blob) {
+    if (!hash || !blob.size || blob.size > this.budget) return;
+    // Map insertion order gives LRU eviction. Active promises keep their
+    // own references even if the current scene alone exceeds the budget.
+    if (this.#blobs.has(hash)) {
+      this.#bytes -= this.#blobs.get(hash).size;
+      this.#blobs.delete(hash);
+    }
+    this.#blobs.set(hash, blob);
+    this.#bytes += blob.size;
+    while (this.#bytes > this.budget) {
+      const oldest = this.#blobs.keys().next().value;
+      this.#bytes -= this.#blobs.get(oldest).size;
+      this.#blobs.delete(oldest);
+    }
+  }
   update(assets, project) {
-    this.assets = new Map(assets.map(a => [a.id, a])); const refs = assetReferences(project);
-    for (const [id, entry] of this.cache) if (!refs.has(id)) { entry.controller.abort(); this.cache.delete(id); }
+    if (this.#disposed) return;
+    if (assets.some(a => !this.assets.has(a.id) || this.assets.get(a.id).delivery !== a.delivery)) this.progress++;
+    this.refs = assetReferences(project);
+    this.assets = new Map(assets.filter(a => this.refs.has(a.id)).map(a => [a.id, a]));
+    for (const [id, entry] of this.cache) {
+      const next = this.assets.get(id), prev = entry.metadata;
+      if (!this.refs.has(id) || (prev && (!next || prev.hash !== next.hash || prev.delivery !== next.delivery))) {
+        entry.controller.abort();
+        this.cache.delete(id);
+      }
+    }
     for (const resolve of this.waiters) resolve(); this.waiters.clear();
   }
   async loadProject() { return structuredClone(this.connection.canonical); }
@@ -14,22 +54,58 @@ export class RoomStorage {
   async putAsset() { throw new Error('Материалы партии добавляет ГМ из своей библиотеки.'); }
   async getAsset(id) {
     if (!id) return null;
+    if (this.#disposed || !this.refs.has(id)) throw new Error('Материал больше не относится к сцене.');
     if (this.cache.has(id)) return this.cache.get(id).promise;
     const controller = new AbortController();
+    const entry = { controller };
     const promise = (async () => {
-      const deadline = Date.now() + 120000;
-      while (!this.assets.has(id)) {
-        if (controller.signal.aborted || !assetReferences(this.connection.canonical).has(id)) throw new Error('Материал больше не относится к сцене.');
+      let deadline = Date.now() + 120000, progress = this.progress;
+      while (!this.assets.has(id) || this.assets.get(id).delivery === 'legacy') {
+        controller.signal.throwIfAborted();
+        if (progress !== this.progress) { deadline = Date.now() + 120000; progress = this.progress; }
         if (Date.now() > deadline) throw new Error('ГМ ещё не передал материал. Переподключись после загрузки.');
         await new Promise(resolve => { const finish = () => { clearTimeout(timer); this.waiters.delete(finish); resolve(); }; const timer = setTimeout(finish, 1000); this.waiters.add(finish); });
       }
-      const metadata = this.assets.get(id);
-      const response = await fetch(`${this.connection.base}/api/rooms/${this.connection.id}/assets/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${this.connection.token}` }, cache: 'no-store', credentials: 'omit', signal: controller.signal });
-      if (!response.ok) throw new Error('Материал недоступен.');
-      return { ...metadata, blob: await response.blob() };
+      controller.signal.throwIfAborted();
+      const metadata = entry.metadata = this.assets.get(id);
+      if (metadata.delivery === 'placeholder') return metadata;
+      const cached = this.#blobs.get(metadata.hash);
+      if (cached) {
+        this.#remember(metadata.hash, cached);
+        return { ...metadata, blob: cached };
+      }
+      // Leave bandwidth and browser connections for other scene resources.
+      // Waiting for the GM to prepare a file must never reserve a slot.
+      if (this.active >= 3) await new Promise(resolve => this.queue.push(resolve));
+      else this.active++;
+      try {
+        controller.signal.throwIfAborted();
+        const response = await roomFetch(this.connection.base, `/api/rooms/${this.connection.id}/assets/${encodeURIComponent(id)}`, {
+          token: this.connection.token, signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Материал недоступен.');
+        const blob = await response.blob();
+        controller.signal.throwIfAborted();
+        this.#remember(metadata.hash, blob);
+        return { ...metadata, blob };
+      } finally {
+        if (this.queue.length) this.queue.shift()();
+        else this.active--;
+      }
     })();
-    this.cache.set(id, { promise, controller }); promise.catch(() => { if (this.cache.get(id)?.promise === promise) this.cache.delete(id); });
+    entry.promise = promise;
+    this.cache.set(id, entry);
+    promise.catch(() => { if (this.cache.get(id) === entry) this.cache.delete(id); });
     return promise;
   }
-  dispose() { for (const e of this.cache.values()) e.controller.abort(); this.cache.clear(); for (const fn of this.waiters) fn(); }
+  dispose() {
+    this.#disposed = true;
+    for (const e of this.cache.values()) e.controller.abort();
+    this.cache.clear();
+    this.assets.clear();
+    this.refs.clear();
+    this.#blobs.clear();
+    this.#bytes = 0;
+    for (const fn of this.waiters) fn();
+  }
 }

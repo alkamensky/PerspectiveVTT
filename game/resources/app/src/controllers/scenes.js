@@ -6,6 +6,7 @@ import { normalizeModelSize } from '../core/modelSize.js';
 import { snapFigureToGrid } from '../core/figureSnap.js';
 import { mapSizeForAsset } from '../importers/images.js';
 import { gridCellSize, gridMetrics } from '../grids.js';
+import { assetReferences } from '../network/protocol.js';
 
 export function createSceneController({
   state,
@@ -34,6 +35,7 @@ export function createSceneController({
   }
 
   function renderSceneLabels() {
+    state.packages?.sync();
     $('active-title').textContent = state.active?.name || 'Нет сцены';
     $('active-scene-button').title = 'Сцены: ' + $('active-title').textContent;
     $('active-scene-button').setAttribute('aria-label', 'Выбрать сцену. Текущая: ' + $('active-title').textContent);
@@ -47,18 +49,28 @@ export function createSceneController({
     const scene = state.project.scenes.find(s => s.id === id);
     if (!scene || state.uiBusy) return;
     const token = ++sceneOpenToken;
-    state.uiBusy = true; commands.openScene(scene.id);
-    state.view.clearItems();
+    state.uiBusy = true;
+    state.openingScene = scene.id;
     try {
+      commands.openScene(scene.id);
+      state.view.clearItems();
+      state.view.sceneId = scene.id;
+      state.view.models.pruneTemplates(assetReferences(state.project));
       await state.view.configure(scene.config, true);
       if (!state.view.is2d && state.toolMode === 'maps') setTool('select');
-      if (token !== sceneOpenToken) return;
-      for (const fig of scene.figures) { try { await state.view.addItem(fig); } catch (e) { notify(`Модель «${fig.name}» не загрузилась: ${e.message}`, true); } }
+      if (token !== sceneOpenToken || state.active.id !== scene.id) return;
+      // The room may have advanced during configure. Use the latest records
+      // and render their roots now, without blocking input on model files.
+      for (const fig of state.active.figures) {
+        state.view.addItem(fig).catch(e => notify(`Модель «${fig.name}» не загрузилась: ${e.message}`, true));
+      }
       if (state.view.is2d) state.view.fitCamera();
       renderSceneLabels(); renderSelection(); renderCameraControls(); persist();
-      await renderShelf();
     } catch (e) { notify('Ошибка открытия сцены: ' + e.message, true); }
-    finally { state.uiBusy = false; }
+    finally { state.openingScene = null; state.uiBusy = false; }
+    // Refreshing library thumbnails no longer changes project data. It must
+    // not prevent a save or a window close after the scene is ready.
+    await renderShelf();
   }
 
   async function addFigure(kind, name, assetId = null, position = null, category = 'characters', base = null, modelSize = null, character = null) {

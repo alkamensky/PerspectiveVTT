@@ -27,13 +27,15 @@ export function installUIEvents({
   activateAsset,
   currentPlacement,
   rotateSelected,
-  installRuler,
+  installTableTools,
+  undoTable,
   closeAdd,
 }) {
 
   function events() {
     document.querySelectorAll('[data-category]').forEach(b => b.onclick = () => { const cat = b.dataset.category; state.shelfOpen = state.activeCategory === cat ? !state.shelfOpen : true; state.activeCategory = cat; renderShelf(); });
     $('dock-library').onclick = () => showLibrary(true);
+    $('package-library').onclick = () => showLibrary(true, 'scenes');
     $('close-library').onclick = () => showLibrary(false);
     $('library-search').addEventListener('input', () => renderLibrary());
     $('library-sort').onchange = () => renderLibrary();
@@ -46,6 +48,8 @@ export function installUIEvents({
     $('help-backdrop').onclick = e => { if (e.target === $('help-backdrop')) showHelp(false); };
     $('camera-reset').onclick = resetCamera;
     $('camera-exit').onclick = returnToTable;
+    $('game-enter').onclick = () => { setPopover(false); setTool('select'); changeCameraMode('follow', $('game-avatar').value); };
+    $('game-flight').onclick = () => { setPopover(false); setTool('select'); changeCameraMode('cinematic'); };
     $('open-camera-menu').onclick = () => showCameraPanel($('camera-panel').hidden);
     $('close-camera-menu').onclick = () => showCameraPanel(false);
     document.querySelectorAll('[data-camera-mode]').forEach(button => button.onclick = () => changeCameraMode(button.dataset.cameraMode));
@@ -61,21 +65,17 @@ export function installUIEvents({
       showCameraPanel(false);
       state.view.requestMouseLock();
     };
-    $('selected-follow').onclick = followSelected;
-    $('object-follow').onclick = followSelected;
+    $('handle-follow').onclick = followSelected;
     document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
     $('toggle-grid').onclick = () => { commands.updateConfig({ showGrid: !(state.active.config.showGrid !== false) }); state.view.setGridVisible(state.active.config.showGrid); renderSceneLabels(); persist(); };
     $('toggle-snap').onclick = () => { commands.updateConfig({ snap: !(state.active.config.snap !== false) }); state.view.config.snap = state.active.config.snap; renderSceneLabels(); persist(); };
-    $('open-properties').onclick = () => setPopover($('object-popover').hidden);
     $('selected-edit').onclick = () => setPopover(true);
     $('close-properties').onclick = () => setPopover(false);
     $('selected-dismiss').onclick = () => state.view.select(null);
     $('object-name').onchange = e => updateSelected('name', e.target.value.trim() || 'Миниатюра');
     $('object-scale').onchange = e => updateSelected('scale', Math.min(20, Math.max(0.1, Number(e.target.value) || 1)));
-    $('object-rotation').onchange = e => updateSelected('rotation', Number(e.target.value) || 0);
+    $('object-rotation').onchange = e => updateSelected('rotation', Math.round(Number(e.target.value) || 0));
     $('object-elevation').onchange = e => updateSelected('elevation', Number(e.target.value) || 0);
-    $('object-visible').onchange = e => updateSelected('visible', e.target.value === 'true');
-    $('play-animation').onclick = () => { if (!state.view.playAnimation(state.view.selectedId, $('object-animations').value)) notify('Анимация не найдена.', true); };
     $('duplicate-item').onclick = duplicateSelected;
     $('delete-item').onclick = deleteSelected;
     for (const [inputId, kind] of [['figure-input','figure'],['prop-input','prop'],['texture-input','image'],['map-input','map']]) {
@@ -86,6 +86,7 @@ export function installUIEvents({
     viewport.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('drop-target').hidden = false; } });
     viewport.addEventListener('drop', async e => {
       e.preventDefault(); $('drop-target').hidden = true;
+      if (state.active?.config.perspective === 'package') return;
       const encoded = e.dataTransfer.getData('application/x-hollowtable-asset');
       if (encoded) return; // Internal drags are previewed and committed by assetDrag.js.
       const files = [...(e.dataTransfer.files || [])];
@@ -96,20 +97,30 @@ export function installUIEvents({
     });
     viewport.addEventListener('dragleave', e => { if (!viewport.contains(e.relatedTarget)) $('drop-target').hidden = true; });
     window.addEventListener('dragend', () => { $('drop-target').hidden = true; });
-    installRuler();
+    installTableTools();
     window.addEventListener('keydown', e => {
-      if (e.defaultPrevented || state.textModal || state.gridModal || state.sceneMenu || state.extensionMenu) return;
+      if (e.defaultPrevented || state.clipMenu || state.textModal || state.gridModal || state.sceneMenu || state.extensionMenu) return;
       if (state.extensionModal || state.networkModal || state.networkBlocked || state.networkLoading) return;
       if (!$('base-editor-backdrop').hidden) return;
       if (!$('asset-add-backdrop').hidden) { if (e.key === 'Escape') { e.preventDefault(); closeAdd(); } return; }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.target.isContentEditable) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z')) {
+        if (state.active?.config.perspective === 'package' || !$('library-backdrop').hidden || !$('help-backdrop').hidden) return;
+        e.preventDefault();
+        if (!e.repeat) undoTable();
+        return;
+      }
       if (state.view.handleKey(e, true)) { e.preventDefault(); return; }
       if (e.key === 'Escape') {
         if (!($('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden)) { showLibrary(false); showHelp(false); setPopover(false); showCameraPanel(false); return; }
-        if (state.view.cameraInfo().mode === 'follow') { e.preventDefault(); returnToTable(); return; }
+        if (state.view.cameraInfo().mode !== 'free') { e.preventDefault(); returnToTable(); return; }
         if (document.pointerLockElement === $('render-canvas')) { document.exitPointerLock(); return; }
         showLibrary(false); showHelp(false); setPopover(false); showCameraPanel(false); state.view.select(null);
-        if (state.toolMode === 'measure') setTool('select');
+        if (['measure', 'marker'].includes(state.toolMode)) setTool('select');
+      }
+      if (state.view.isGame && state.view.cameraMode !== 'free') {
+        if (e.code === 'KeyF') returnToTable();
+        return;
       }
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'KeyZ' && $('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden) { e.preventDefault(); rotateSelected(-15); }
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'KeyC' && $('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden) { e.preventDefault(); rotateSelected(15); }
@@ -119,6 +130,7 @@ export function installUIEvents({
       if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); }
       if (e.key.toLowerCase() === 'v') setTool('select');
       if (e.key.toLowerCase() === 'r') setTool('measure');
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyM') setTool('marker');
       if (e.key.toLowerCase() === 'h') setTool('pan');
     });
     window.addEventListener('keyup', e => { if (state.view.handleKey(e, false)) e.preventDefault(); });

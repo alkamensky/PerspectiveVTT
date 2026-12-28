@@ -61,10 +61,16 @@ export async function checkCamera(page) {
   await page.mouse.down();
   await page.mouse.move(figure.x + 80, figure.y, { steps: 8 });
   await page.mouse.up();
-  assert.equal(await page.locator('#selected-pill').isVisible(), true);
+  await page.locator('#figure-actions').waitFor();
   after = await pose();
   assert.ok(distance(before.position, after.position) < 1e-6, 'Dragging a figure does not pan the camera');
-  await page.locator('#selected-follow').click();
+  await page.locator('#handle-animation').click();
+  assert.equal(await page.locator('#figure-clips').isVisible(), false, 'Single clip plays directly');
+  await page.waitForFunction(id => {
+    const scene = window.BABYLON.EngineStore.LastCreatedScene;
+    return scene.getAnimatableByTarget(scene.getTransformNodeByName('figure:' + id)) !== null;
+  }, figure.id);
+  await page.locator('#handle-follow').click();
   before = await pose();
   await page.locator('#camera-exit').click();
   after = await pose();

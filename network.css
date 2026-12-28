@@ -10,8 +10,25 @@
 #network-reachability[data-status="blocked"],#network-reachability[data-status="different-service"] { color:#f2bb79; }
 .network-controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
 #network-indicator { display:block; font-size:11px; color:#a6c7df; padding-top:4px; }
+#network-methods { border:0; margin:22px 0 0; padding:0; min-width:0; }
+#network-methods legend { font-weight:650; font-size:14px; padding:0; margin-bottom:10px; }
+.network-method-list { display:flex; flex-wrap:wrap; gap:6px; }
+.network-method-list input { position:absolute; width:1px; height:1px; opacity:0; }
+.network-method-list label { margin:0; padding:11px 9px; flex:1 0 auto; text-align:center; font-size:13px; font-weight:650; border:1px solid #425971; background:#1b3044; color:#bfd1e0; border-radius:9px; cursor:pointer; }
+.network-method-list label:hover { background:#29435c; }
+.network-method-list :checked + label { border-color:#efb776; color:#ffd094; background:#393536; }
+.network-method-list :focus-visible + label { outline:2px solid #94d9ff; outline-offset:2px; }
+#network-method-hint, #network-method-status { font-size:13px; line-height:1.55; margin:12px 0; }
+#network-method-status { color:#f2bb79; }
+#network-method-status:empty, #network-status:empty { display:none; }
+.network-vps-fields { display:grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap:12px; }
+.network-vps-fields label { margin:0; }
+#network-invite-row input { text-overflow:ellipsis; }
+#network-backdrop .network-modal > p:last-child { font-size:12px; margin:14px 0 0; }
+#network-backdrop .network-modal { scrollbar-width:thin; scrollbar-color:#546d87 transparent; }
 #network-status,#room-join-status { min-height:24px; color:#f2bb79; overflow-wrap:anywhere; }
 #network-members { padding:12px 0; display:grid; gap:8px; }
+#network-model-size { margin:12px 0; padding:9px 12px; border-left:3px solid #61beaf; background:#1b3441; color:#d5eee9; font-size:13px; font-variant-numeric:tabular-nums; }
+#network-model-size[data-warning="true"] { border-color:#f2bb79; color:#f2bb79; }
 #network-backdrop,#room-join-backdrop { z-index:37; }
-body.room-player .bottom-area,body.room-player #toggle-grid,body.room-player #toggle-snap,body.room-player #object-visible { display:none; }
-body.room-player #object-visible + label { display:none; }
+body.room-player .bottom-area,body.room-player #toggle-grid,body.room-player #toggle-snap { display:none; }

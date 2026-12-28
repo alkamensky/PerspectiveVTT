@@ -1,6 +1,6 @@
 {
   "name": "perspective-vtt",
-  "version": "0.10.0",
+  "version": "0.14.1",
   "private": true,
   "type": "module",
   "description": "Virtual tabletop with a desktop host and browser players",
@@ -27,8 +27,13 @@
     "ws": "8.22.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
     "electron": "45.3.2",
     "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "meshoptimizer": "1.3.0",
     "playwright": "1.65.1"
   },
   "productName": "PerspectiveVTT",

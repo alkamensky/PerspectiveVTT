@@ -45,9 +45,9 @@ export async function putAsset(file, kind = 'figure', metadata = {}) {
   return { ...metadata, id, kind, name: file.name, createdAt: record.createdAt };
 }
 
-export async function getAsset(id) {
+export async function getAsset(id, options) {
   if (!id) return null;
-  if (folder) return folder.getAsset(id);
+  if (folder) return folder.getAsset(id, options);
   return (await transact('readonly', store => store.get(id))) || null;
 }
 

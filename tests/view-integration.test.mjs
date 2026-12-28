@@ -35,6 +35,108 @@ test('room position packets preserve an active drag and its captured pointer', a
   } finally { view.dispose(); }
 });
 
+test('a slow model cannot hold up movement, other figures or a removal', async () => {
+  const { state, view } = fixture(); state.view = view;
+  const slow = makeFigure('glb', 'Slow', { x: 0, z: 0 }, 'slow');
+  const fast = state.active.figures[0];
+  const gate = Promise.withResolvers();
+  view.models.getContainer = () => gate.promise;
+  const errors = [];
+  try {
+    await view.configure(state.active.config);
+    await view.addItem(fast);
+    const apply = createRoomReconciler({ state, refresh() {}, persist() {}, extensions: () => null, notify: m => errors.push(m), refreshCameraBlock() {} });
+    state.active.figures.unshift(slow);
+    apply(structuredClone(state.project));
+    const moved = structuredClone(state.project);
+    moved.scenes[0].figures[1].position.x = 6;
+    apply(moved);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(view.entries.get(fast.id).root.position.x, 6);
+    assert.ok(view.entries.has(state.active.figures[2].id));
+    const removed = structuredClone(moved); removed.scenes[0].figures.shift();
+    apply(removed);
+    assert.equal(view.entries.has(slow.id), false);
+    gate.resolve({});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(errors, []);
+  } finally { gate.resolve({}); view.dispose(); }
+});
+
+test('returning from a sized 2D map to 3D does not reset the camera or release a drag on every packet', async () => {
+  const { state, view } = fixture(); state.view = view;
+  try {
+    await view.configure({ ...state.active.config, perspective: '2d', cellSize: .4, mapWidth: 18, mapHeight: 14 });
+    await view.configure(state.active.config);
+    const f = state.active.figures[0]; await view.addItem(f);
+    const apply = createRoomReconciler({ state, refresh() {}, persist() {}, extensions: () => null, notify() {}, refreshCameraBlock: () => view.setInputBlocked(!!state.networkLoading) });
+    view.input.draggingId = f.id;
+    const next = structuredClone(state.project); next.scenes[0].figures[0].position.x = 8;
+    apply(next);
+    assert.equal(view.input.draggingId, f.id);
+    assert.equal(view.entries.get(f.id).root.position.x, 8);
+  } finally { view.dispose(); }
+});
+
+test('remote previews move only the rendered root and expire back to the last saved pose', async () => {
+  const { state, view } = fixture();
+  try {
+    const f = state.active.figures[0];
+    await view.addItem(f);
+    const entry = view.entries.get(f.id), before = f.position.x;
+    view.models.previewMotion({ id: f.id, position: { x: 4, y: 1, z: 0 }, rotation: 90, sequence: 3 });
+    view.models.tickMotion(.06);
+    assert.equal(entry.root.position.x, 4);
+    assert.equal(entry.record.position.x, before);
+    assert.equal(f.position.x, before);
+    view.models.confirmMotion(f.id, 2);
+    view.models.previewMotion({ id: f.id, position: { x: 5, y: 1, z: 0 }, rotation: 90, sequence: 4 });
+    view.models.confirmMotion(f.id, 3);
+    view.updateItem({ ...f, position: { x: 1, y: 0, z: 0 } });
+    assert.equal(entry.root.position.x, 4);
+    view.models.tickMotion(.02);
+    assert.ok(entry.root.position.x > 4);
+    view.models.tickMotion(2);
+    assert.equal(entry.root.position.x, 1);
+  } finally { view.dispose(); }
+});
+
+test('an over-budget GLB becomes a movable stock miniature with no stale loading marker', async () => {
+  const { view } = fixture();
+  try {
+    view.models.getContainer = async () => { throw Object.assign(Error('limit'), { placeholder: true }); };
+    const f = makeFigure('glb', 'Large', { x: 2, z: 1 }, 'over-budget');
+    await view.addItem(f);
+    const entry = view.entries.get(f.id);
+    assert.ok(entry.ring && entry.nativeBounds);
+    assert.ok(entry.visual.getChildMeshes().length > 1);
+    assert.equal(view.scene.getMeshByName('loading-model'), null);
+    view.updateItem({ ...f, position: { x: 4, y: 0, z: 1 } });
+    assert.equal(entry.root.position.x, 4);
+  } finally { view.dispose(); }
+});
+
+test('duplicate GLBs share a pending parse and can move before their geometry is ready', async () => {
+  const { view } = fixture();
+  const gate = Promise.withResolvers(); let parses = 0;
+  view.models.loadContainer = async () => { parses++; return gate.promise; };
+  const first = makeFigure('glb', 'One', { x: 2, z: 1 }, 'same');
+  const second = makeFigure('glb', 'Two', { x: 3, z: 1 }, 'same');
+  const jobs = Promise.allSettled([view.addItem(first), view.addItem(second)]);
+  try {
+    const root = view.entries.get(first.id).root;
+    assert.equal(root.position.x, 2);
+    assert.ok(root.getChildMeshes().some(m => m.metadata?.figureId === first.id));
+    assert.ok(root.getChildMeshes()[0].material?.disableLighting, 'Temporary model stays visible on bright terrain');
+    view.updateItem({ ...first, position: { x: 7, y: 0, z: 0 } });
+    gate.resolve({ instantiateModelsToScene: () => ({ rootNodes: [], animationGroups: [], dispose() {} }), dispose() {} });
+    assert.deepEqual((await jobs).map(job => job.status), ['fulfilled', 'fulfilled']);
+    assert.equal(parses, 1);
+    assert.equal(root.position.x, 7);
+    assert.equal(root.getChildMeshes().length, 1, 'Only the selection ring remains with an empty model');
+  } finally { gate.resolve({ dispose() {} }); await jobs; view.dispose(); }
+});
+
 test('replaced asynchronous model loads cannot resurrect a second miniature or ring', async () => {
   const { view } = fixture(); const pending = []; let instances = 0;
   view.models.getContainer = () => new Promise(resolve => pending.push(resolve));
@@ -59,6 +161,9 @@ test('hidden models remain ghosted and selectable for GM; locked follow movement
     const figure=commands.addFigure({...makeFigure('stock','Ghost',{x:1.5,y:0,z:1.5}),visible:false,locked:true,label:'Secret'});
     await view.addItem(figure);const entry=view.entries.get(figure.id);assert.equal(entry.root.isEnabled(),true);
     assert.ok(entry.visual.getChildMeshes().every(m=>m.visibility===.3));
+    view.updateItem({...figure, placementPreview:true});
+    assert.equal(entry.root.isEnabled(),false);
+    view.updateItem(figure);
     view.select(figure.id);assert.equal(view.selectedId,figure.id);assert.equal(entry.record.label,'Secret');
     view.setCameraMode('follow',figure.id);view.handleKey({code:'KeyW'},true);view.tickCamera(.2);view.handleKey({code:'KeyW'},false);
     assert.deepEqual(figure.position,{x:1.5,y:0,z:1.5});
@@ -99,6 +204,54 @@ function fixture() {
   return { state, commands, view, transforms, canvas };
 }
 
+test('game camera sees through the avatar, moves without snapping and restores the miniature on exit', async () => {
+  const { state, view } = fixture();
+  try {
+    const [f, other] = state.active.figures;
+    await view.configure({ ...state.active.config, perspective: 'game', snap: false }, true);
+    await view.addItem(f); await view.addItem(other);
+    const entry = view.entries.get(f.id), camera = view.scene.activeCamera;
+    assert.equal(view.cameraInfo().perspective, 'game');
+    assert.ok(view.board.ground.material.diffuseColor.r < .5, 'The untextured game floor should not wash out the figures');
+    assert.ok(view.setCameraMode('follow', f.id));
+    assert.equal(entry.root.isEnabled(), false);
+    assert.equal(view.entries.get(other.id).root.isEnabled(), true);
+    assert.equal(camera.position.x, f.position.x);
+    assert.equal(camera.position.z, f.position.z);
+    assert.ok(camera.position.y > 1);
+    view.handleKey({ code: 'KeyW' }, true); view.tickCamera(.05); view.handleKey({ code: 'KeyW' }, false);
+    assert.equal(camera.position.z, f.position.z);
+    assert.notEqual(f.position.z % 1, -.5);
+    view.camera.rotateView(100, 10000);
+    assert.ok(f.rotation > 0 && camera.rotation.x < Math.PI / 2);
+    assert.equal(entry.root.isEnabled(), false);
+    view.returnToTable();
+    assert.ok(entry.root.isEnabled());
+    assert.equal(view.setCameraMode('follow', 'unknown'), false);
+    view.updateItem({ ...f, locked: true });
+    assert.equal(view.setCameraMode('follow', f.id), false);
+  } finally { view.dispose(); }
+});
+
+test('game flyover animates the camera without moving figures and exits on a scene change', async () => {
+  const { state, view, transforms } = fixture();
+  try {
+    assert.equal(view.setCameraMode('cinematic'), false);
+    await view.configure({ ...state.active.config, perspective: 'game', cinematic: true }, true);
+    assert.equal(view.cameraInfo().mode, 'cinematic');
+    const camera = view.scene.activeCamera, before = camera.position.clone();
+    view.handleKey({ code: 'KeyW' }, true); view.tickCamera(.5);
+    assert.ok(Babylon.Vector3.Distance(before, camera.position) > .1);
+    assert.equal(transforms.length, 0);
+    view.returnToTable();
+    assert.equal(view.cameraInfo().mode, 'free');
+    assert.equal(view.setCameraMode('cinematic'), true);
+    await view.configure(state.active.config, true);
+    assert.equal(view.cameraInfo().mode, 'free');
+    assert.equal(view.cameraInfo().perspective, '3d');
+  } finally { view.dispose(); }
+});
+
 test('extension overlays attach to figures, replace by namespace and dispose meshes/materials independently', async () => {
   const { commands, view } = fixture(); const overlays = new ExtensionOverlays(view);
   try {
@@ -129,6 +282,29 @@ test('space background is shared across scenes, follows camera and never becomes
     assert.equal(view.environment.mesh, sky); assert.equal(view.environment.texture, texture);
   } finally { view.dispose(); }
   assert.equal(sky.isDisposed(), true);
+});
+
+test('right-drag keeps north up and east right on a 2D table across camera rounding boundaries', async () => {
+  const { state, view, canvas } = fixture();
+  try {
+    canvas.clientWidth = 1280; canvas.clientHeight = 800;
+    await view.configure({ ...state.active.config, perspective: '2d', cols: 24, rows: 16 }, true);
+    // Reproduce Firefox's tiny negative Z component when looking straight down.
+    view.scene.activeCamera.rotation.x += Number.EPSILON;
+    const viewport = new Babylon.Viewport(0, 0, 1280, 800);
+    const point = new Babylon.Vector3(2.3, 0, 2.3);
+    const pointer = (type, x, y) => canvas.dispatchEvent(Object.assign(new Event(type),
+      { pointerId: 7, button: 2, buttons: type === 'pointerup' ? 0 : 2, clientX: x, clientY: y }));
+    pointer('pointerdown', 560, 280);
+    for (let i = 1; i <= 96; i++) {
+      pointer('pointermove', 560 + i, 280 + 2 * i);
+      view.scene.updateTransformMatrix();
+      const p = Babylon.Vector3.Project(point, Babylon.Matrix.Identity(), view.scene.getTransformMatrix(), viewport);
+      assert.ok(Math.abs(p.x - (740 + i)) < .001 && Math.abs(p.y - (300 + 2 * i)) < .001,
+        `Map point jumped to (${p.x}, ${p.y}) on step ${i}`);
+    }
+    pointer('pointerup', 656, 472);
+  } finally { view.dispose(); }
 });
 
 test('2D uses an orthographic camera, pans and zooms without tilt, and represents GLB figures without loading their models', async () => {
@@ -303,11 +479,18 @@ test('GLB clones retain independent animations after a sibling is removed', asyn
     const second = commands.addFigure(makeFigure('glb', 'Second', { x: 2, z: 0 }, 'demo'));
     await view.addItem(first);
     await view.addItem(second);
+    const a = view.entries.get(first.id), b = view.entries.get(second.id);
+    assert.ok(Babylon.Vector3.Distance(a.visual.position, b.visual.position) < .001, 'Movement while loading must not alter model centering');
     assert.equal(view.animationNames(first.id).length, 2);
     assert.notEqual(view.entries.get(first.id).animations[0], view.entries.get(second.id).animations[0]);
     assert.equal(view.playAnimation(first.id, view.animationNames(first.id)[0]), true);
     view.removeItem(first.id);
     assert.equal(view.playAnimation(second.id, view.animationNames(second.id)[0]), true);
+    b.animations[1].name = b.animations[0].name;
+    assert.equal(view.playAnimation(second.id, 1), true);
+    assert.equal(b.animations[0].isPlaying, false);
+    assert.equal(b.animations[1].isPlaying, true);
+    assert.equal(view.playAnimation(second.id, 2), false);
     assert.equal(view.entries.get(second.id).root.isDisposed(), false);
     await view.setMap('demo');
     assert.ok(view.board.mapEntry);

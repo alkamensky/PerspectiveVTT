@@ -139,8 +139,11 @@ try {
   assert.deepEqual(after.rotation, before.rotation); assert.ok(after.width < before.width);
   await page.locator('#camera-reset').click();
   const token = saved.scenes.find(s => s.id === flatId).figures[0]; const point = await screenPoint(page, token.position);
-  await page.mouse.click(point.x, point.y); await page.locator('#selected-edit').click();
-  assert.equal(await page.locator('#object-follow').isVisible(), false);
+  await page.mouse.click(point.x, point.y);
+  await page.locator('#figure-actions').waitFor();
+  assert.equal(await page.locator('#handle-follow').isVisible(), false);
+  assert.equal(await page.locator('#handle-animation').isVisible(), false);
+  await page.locator('#selected-edit').click();
   await page.locator('#object-scale').fill('1.5'); await page.locator('#object-scale').dispatchEvent('change');
   await page.locator('#object-rotation').fill('45'); await page.locator('#object-rotation').dispatchEvent('change');
   await page.locator('#close-properties').click();
@@ -157,6 +160,13 @@ try {
   await player.goto(credentials.base + '/?room=' + credentials.id + '#invite=' + credentials.inviteToken);
   await player.locator('#room-player-name').fill('Игрок 2D'); await player.locator('#room-join-submit').click();
   await tableReady(player, 'Каменный зал', '2d');
+  // The scene title precedes asset delivery and the connected player session.
+  await player.waitForFunction(id => {
+    const engine = window.BABYLON?.EngineStore.Instances.find(e => e.getRenderingCanvas()?.id === 'render-canvas');
+    const token = engine?.scenes[0]?.getMeshByName('token:' + id);
+    return document.getElementById('network-indicator')?.textContent === 'В комнате' &&
+      token?.isReady() && token.isEnabled() && token.isPickable && token.material?.diffuseTexture?.isReady();
+  }, tokenId);
   assert.equal(await player.locator('#grid-settings').isVisible(), false);
   assert.equal(await player.locator('[data-tool=maps]').isVisible(), false);
   const current = (await currentProject()).scenes.find(s => s.id === flatId).figures.find(f => f.id === tokenId);

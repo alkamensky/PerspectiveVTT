@@ -126,6 +126,7 @@ export function createExternalReachability({ isPublicAddress, fetchJSON = remote
     return { status, selectedURL: chosen?.url || '', observedIPv4, directIPv4, observedAddresses, checkedAt: new Date(now()).toISOString(), message, providers: ['ipify.org', 'check-host.net'], results, errors };
   }
   return {
+    issueProbe,
     observeProbe(path) {
       const match = /^\/api\/network-check\/([a-f0-9]{48})$/.exec(path), record = match && probes.get(match[1]);
       if (!record || record.expires <= now()) return false;

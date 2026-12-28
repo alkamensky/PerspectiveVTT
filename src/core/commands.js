@@ -20,6 +20,7 @@ export function createCommands(state, onChange = () => {}) {
     removeScene(id) {
       if (state.project.scenes.length < 2) return false;
       state.project.scenes = state.project.scenes.filter(scene => scene.id !== id);
+      delete state.project.libraryMembership?.scenes?.[id];
       return true;
     },
     updateScene(patch) {
@@ -57,7 +58,18 @@ export function createCommands(state, onChange = () => {}) {
   };
   for (const key of Object.keys(commands)) if (key !== 'figure') {
     const command = commands[key];
-    commands[key] = (...args) => { const result = command(...args); onChange(key); return result; };
+    commands[key] = (...args) => {
+      const local = !state.roomSession && state.localHistory && state.active && key.endsWith('Figure');
+      const id = key === 'addFigure' ? args[0]?.id : args[0];
+      const record = local && figure(id);
+      // Commands replace nested values instead of mutating them in place.
+      const before = record ? { ...record } : null;
+      const index = record && key === 'removeFigure' ? state.active.figures.indexOf(record) : -1;
+      const result = command(...args);
+      if (local) state.localHistory.figure('local', state.active.id, state.tableStep, before, figure(id), index);
+      onChange(key, result, args[1]);
+      return result;
+    };
   }
   return commands;
 }

@@ -13,11 +13,14 @@ export function overlayPositions(bounds, viewportWidth, viewportHeight, bottomOb
   const vertical = clamp((maxY-minY)/2 + 22, 46, viewportHeight/2);
   const safeY = value => clamp(value, 72, Math.max(72,viewportHeight-bottomObstruction-24));
   const lower = safeY(y+vertical);
+  // Room for six actions and the right-hand tool rail at either edge.
+  const rail = viewportWidth <= 760 ? 64 : 90;
+  const half = Math.min(114, (viewportWidth - rail) / 2);
   return {
     turn:{x,y:safeY(y-vertical)},
     left:{x:clamp(x-horizontal,23,viewportWidth-23),y},
     right:{x:clamp(x+horizontal,23,viewportWidth-23),y},
-    visible:{x:x-34,y:lower},lock:{x,y:lower},text:{x:x+34,y:lower},
+    actions:{x:clamp(centerX, half, viewportWidth - rail - half), y:lower},
     scaleLabel:{x,y:safeY(lower-30)}
   };
 }

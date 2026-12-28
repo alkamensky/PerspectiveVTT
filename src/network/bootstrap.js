@@ -8,8 +8,8 @@ export async function bootstrapRoom() {
   if (!id) {
     // A standalone room server exposes no local library. Its root is a join page.
     try {
-      const response = await fetch('/api/rooms/status', { cache: 'no-store' });
-      if (response.ok && (await response.json()).protocol === 1) {
+      const status = await roomRequest(url.origin, '/api/rooms/status');
+      if (status.protocol === 1) {
         document.getElementById('room-join-backdrop').hidden = false;
         document.getElementById('room-join-form').hidden = true;
         document.getElementById('room-link-form').hidden = false;

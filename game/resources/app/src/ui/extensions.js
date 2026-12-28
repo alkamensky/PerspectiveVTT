@@ -1,5 +1,7 @@
 import { createExtensionHost } from '../extensions/host.js';
-import { fetchManifest, validateManifest, PERMISSIONS } from '../extensions/manifest.js';
+import { bundled } from '../extensions/bundled.js';
+import { createModuleCatalog } from '../extensions/catalog.js';
+import { fetchManifest, localModulePath, validateManifest, PERMISSIONS } from '../extensions/manifest.js';
 import { canLoad } from '../extensions/policy.js';
 import { listAssets } from '../storage.js';
 import { ExtensionOverlays } from '../view/extensionOverlays.js';
@@ -12,10 +14,11 @@ export function installExtensions({ state, commands, session, persist, notify, r
   const panes = new Map(), actionSets = new Map();
   const signatures = new Map();
   const overlays = new ExtensionOverlays(state.view);
-  let proposal = null, loading = false;
+  let proposal = null, loading = false, catalogRequest = 0, renderedSettings = '', renderedMenu = '';
   function element(tag, text, className) { const node = document.createElement(tag); if (text) node.textContent = text; if (className) node.className = className; return node; }
   function button(title, handler) { const b = element('button', title, 'secondary'); b.type = 'button'; b.onclick = () => Promise.resolve().then(handler).catch(error => notify(error.message, true)); return b; }
-  function blocked() { state.extensionModal = !manager.hidden; refreshCameraBlock(); }
+  const modals = new Set();
+  function blocked() { state.extensionModal = !manager.hidden || modals.size > 0; refreshCameraBlock(); }
   const tooltip = $('extension-tooltip');
   let tooltipOwner = null;
   function hideTooltip() { tooltip.hidden = true; tooltipOwner?.removeAttribute('aria-describedby'); tooltipOwner = null; }
@@ -32,13 +35,15 @@ export function installExtensions({ state, commands, session, persist, notify, r
   }
   const menu = createDisclosure({ id: 'extensions', root: $('extensions-dock'), trigger: $('extensions-toggle'), panel: $('extensions-dropdown'),
     onChange: open => { state.extensionMenu = open; hideTooltip(); refreshCameraBlock(); } });
-  tooltipFor($('open-extensions'), 'Управление расширениями');
-  $('extensions-dropdown').addEventListener('scroll', hideTooltip);
+  $('open-extensions').hidden = session.role !== 'gm';
+  tooltipFor($('open-extensions'), 'Настройки модулей');
+  $('extension-launchers').addEventListener('scroll', hideTooltip);
   const host = createExtensionHost({ state, commands, session, persist, notify, refresh, openScene, listAssets, overlays,
     onStop: id => overlays.clear(id),
     onActions(record, actions) { actionSets.set(record.manifest.id, actions); renderActions(); },
-    onResize(record, width, height) { const pane = panes.get(record.manifest.id); if (pane) { pane.style.width = `${width}px`; pane.style.height = `${height}px`; } },
+    onResize(record, width, height) { const pane = panes.get(record.manifest.id)?.element; if (pane) { pane.style.width = `${width}px`; pane.style.height = `${height}px`; } },
   });
+  const catalog = session.role === 'gm' ? createModuleCatalog(host.records) : null;
   function renderActions() {
     const target = $('extension-actions'); target.replaceChildren();
     for (const record of host.records()) {
@@ -51,12 +56,36 @@ export function installExtensions({ state, commands, session, persist, notify, r
     target.hidden = !target.children.length;
   }
   function removePane(id) { host.stop(id); panes.get(id)?.remove(); panes.delete(id); signatures.delete(id); actionSets.delete(id); renderActions(); }
+  function mountBundled(id) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    function setModal(open) {
+      if (open && !signal.aborted) modals.add(id);
+      else modals.delete(id);
+      blocked();
+    }
+    const ready = bundled.get(id).load().then(module => {
+      if (!signal.aborted) return module.activate({ canvas: state.view.canvas, surface: state.packages?.surface, signal, setModal, notify });
+    }).catch(error => {
+      if (!signal.aborted) { removePane(id); notify('Модуль не запущен. ' + error.message, true); }
+    });
+    panes.set(id, {
+      open: async () => (await ready)?.open(),
+      remove() { controller.abort(); setModal(false); },
+    });
+  }
+  function open(record) {
+    if (!panes.has(record.manifest.id)) mount(record);
+    menu.close(); manager.hidden = true; blocked();
+    return panes.get(record.manifest.id)?.open();
+  }
   function mount(record) {
     if (!record.enabled || !canLoad(record.manifest, session)) return;
     const normalized = validateManifest(record.manifest, record.manifest.manifestUrl);
     if (!Array.isArray(record.grants) || record.grants.some(p => !normalized.permissions.includes(p))) throw new Error('Некорректные разрешения сохранённого расширения.');
     record.manifest = normalized;
     signatures.set(record.manifest.id, JSON.stringify(record));
+    if (bundled.has(normalized.id)) return mountBundled(normalized.id);
     const pane = element('section', '', 'extension-pane'); pane.hidden = true;
     const head = element('div', '', 'extension-pane-head'); head.append(element('strong', record.manifest.name), button('×', () => { pane.hidden = true; state.view.canvas.focus(); }));
     let drag = null;
@@ -72,48 +101,94 @@ export function installExtensions({ state, commands, session, persist, notify, r
     });
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) head.addEventListener(event, () => { drag = null; });
     pane.style.left = `${16 + panes.size % 8 * 22}px`; pane.style.top = `${164 + panes.size % 8 * 12}px`;
-    pane.append(head); $('extension-panels').append(pane); panes.set(record.manifest.id, pane);
+    pane.append(head); $('extension-panels').append(pane);
+    panes.set(record.manifest.id, { element: pane, open() { pane.hidden = false; }, remove() { pane.remove(); } });
     host.mount(record, pane);
   }
   function launchers() {
+    const active = host.records().filter(r => r.enabled && canLoad(r.manifest, session));
+    const signature = JSON.stringify(active);
+    if (renderedMenu === signature) return;
+    renderedMenu = signature;
     const toolbar = $('extension-launchers'); toolbar.replaceChildren(); hideTooltip();
-    for (const record of host.records()) if (record.enabled && canLoad(record.manifest, session)) {
-      const launcher = button('', () => {
-        if (!panes.has(record.manifest.id)) mount(record);
-        const pane = panes.get(record.manifest.id);
-        if (pane) { menu.close(); pane.hidden = false; }
-      });
-      launcher.className = 'extension-icon'; launcher.setAttribute('role', 'menuitem'); launcher.dataset.extensionId = record.manifest.id;
+    for (const record of active) {
+      const launcher = button('', () => open(record));
+      launcher.className = 'round-control'; launcher.setAttribute('role', 'menuitem'); launcher.dataset.extensionId = record.manifest.id;
       const icon = record.manifest.icon || (record.manifest.id === 'org.hollowtable.initiative' ? 'initiative' : 'puzzle');
-      launcher.innerHTML = hudIcon(icon); tooltipFor(launcher, record.manifest.name); toolbar.append(launcher);
+      launcher.innerHTML = hudIcon(icon);
+      tooltipFor(launcher, record.manifest.name);
+      toolbar.append(launcher);
     }
     toolbar.hidden = !toolbar.children.length;
-    $('extensions-dock').hidden = session.role !== 'gm' && !toolbar.children.length;
-    if ($('extensions-dock').hidden) menu.close();
+    $('extensions-empty').hidden = !toolbar.hidden || session.role === 'gm';
+  }
+  const typeName = manifest => manifest.audience === 'gm' ? 'Служебный' : 'Игровой';
+  async function loadCatalog() {
+    const request = ++catalogRequest;
+    $('extension-status').textContent = 'Ищу модули…';
+    list.setAttribute('aria-busy', 'true');
+    const status = await catalog.load();
+    if (request !== catalogRequest) return;
+    list.removeAttribute('aria-busy');
+    $('extension-status').textContent = status;
+    render();
+  }
+  function toggleModule(manifest) {
+    if (session.role !== 'gm') return;
+    const record = host.records().find(r => r.manifest.id === manifest.id);
+    if (record) {
+      host.enable(manifest.id, !record.enabled);
+      removePane(manifest.id);
+      if (record.enabled) mount(record);
+    } else {
+      mount(host.install(manifest, catalog.grants(manifest), true));
+    }
+    render(); launchers();
+    list.querySelector(`[data-module-id="${manifest.id}"] [role=switch]`)?.focus({ preventScroll: true });
   }
   function render() {
+    if (session.role !== 'gm' || manager.hidden) return;
     list.replaceChildren();
-    const records = host.records().filter(r => canLoad(r.manifest, session));
-    if (!records.length) list.append(element('p', 'Расширений пока нет. Добавь ссылку на manifest.json или попробуй встроенный пример.'));
-    for (const record of records) {
-      const row = element('article', '', 'extension-row');
-      row.append(element('strong', `${record.manifest.name} · ${record.manifest.version}`), element('p', record.manifest.description), element('small', `${record.manifest.audience === 'gm' ? 'Только ГМ' : 'Для всех'} · ${record.enabled ? 'Включено' : 'Отключено'}`));
-      const controls = element('div', '', 'extension-row-controls');
-      if (record.enabled) controls.append(button('Открыть', () => { if (!panes.has(record.manifest.id)) mount(record); panes.get(record.manifest.id).hidden = false; manager.hidden = true; blocked(); }));
-      if (session.role === 'gm') controls.append(
-        button(record.enabled ? 'Отключить' : 'Включить', () => { removePane(record.manifest.id); host.enable(record.manifest.id, !record.enabled); if (record.enabled) mount(record); render(); }),
-        button('Проверить обновление', () => inspect(record.manifest.manifestUrl)),
-        button('Удалить', () => { removePane(record.manifest.id); host.remove(record.manifest.id); render(); }));
-      row.append(controls); list.append(row);
+    const records = host.records();
+    renderedSettings = JSON.stringify(records);
+    for (const [id, manifest] of catalog.entries()) {
+      const record = records.find(r => r.manifest.id === id);
+      const tile = element('article', '', 'module-tile'); tile.dataset.moduleId = id;
+      tile.dataset.audience = manifest.audience;
+      const toggle = button('', () => toggleModule(manifest));
+      toggle.className = 'module-switch';
+      toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', manifest.name);
+      toggle.setAttribute('aria-checked', String(!!record?.enabled));
+      toggle.title = typeName(manifest) + ' модуль';
+      toggle.setAttribute('aria-description', toggle.title);
+      const icon = element('span', '', 'module-symbol');
+      icon.innerHTML = hudIcon(manifest.icon || 'puzzle');
+      toggle.append(icon, element('strong', manifest.name), element('span', '', 'module-track'));
+      tile.append(toggle);
+      if (!bundled.has(id) && !localModulePath(manifest.manifestUrl)) {
+        const options = element('details', '', 'module-options');
+        const summary = element('summary', '•••');
+        summary.setAttribute('aria-label', 'Действия с модулем «' + manifest.name + '»');
+        const controls = element('div');
+        controls.append(button('Проверить обновление', () => {
+          options.open = false; $('extension-source').open = true; return inspect(manifest.manifestUrl);
+        }), button('Убрать из каталога', async () => {
+          if (!window.confirm('Убрать «' + manifest.name + '» из общего каталога и текущей кампании? Установки в других кампаниях сохранятся.')) return;
+          await catalog.remove(id);
+          if (record) { removePane(id); host.remove(id); }
+          render(); launchers();
+        }));
+        options.append(summary, controls); tile.append(options);
+      }
+      list.append(tile);
     }
-    $('extension-install-form').hidden = session.role !== 'gm'; launchers();
   }
   async function inspect(url) {
     if (session.role !== 'gm' || loading) return;
     loading = true; proposal = null; review.replaceChildren(); $('extension-status').textContent = 'Читаю манифест…';
     try {
       const manifest = await fetchManifest(url); proposal = manifest;
-      review.append(element('h3', `${manifest.name} · ${manifest.version}`), element('p', manifest.description), element('p', `Автор: ${manifest.author || 'не указан'} · ${manifest.audience === 'gm' ? 'Только ГМ' : 'Для всех'}`), element('small', new URL(manifest.entry).origin));
+      review.append(element('h3', `${manifest.name} · ${manifest.version}`), element('p', `Автор: ${manifest.author || 'не указан'} · ${typeName(manifest)}`), element('small', new URL(manifest.entry).origin));
       const grants = new Set();
       for (const permission of manifest.permissions) {
         const label = element('label', '', 'extension-permission'); const input = element('input'); input.type = 'checkbox'; input.checked = true; grants.add(permission);
@@ -121,22 +196,34 @@ export function installExtensions({ state, commands, session, persist, notify, r
         label.append(input, element('span', PERMISSIONS[permission])); review.append(label);
       }
       review.append(element('p', 'Код работает с указанного сайта и может обращаться к интернету. Выдавай доступ только доверенным авторам. Обновление сайта может изменить код дополнения.'),
-        button('Подключить с выбранными разрешениями', () => {
+        button('Добавить с выбранными разрешениями', async () => {
           if (proposal !== manifest) return;
-          // Check ID/source collisions before stopping an existing extension.
-          const record = host.install(manifest, [...grants]); removePane(manifest.id); mount(record); proposal = null; review.replaceChildren(); render();
-          $('extension-status').textContent = 'Подключено. Открой расширение из списка.';
+          await catalog.put(manifest, [...grants]);
+          if (host.records().some(r => r.manifest.id === manifest.id)) {
+            const record = host.install(manifest, [...grants]);
+            removePane(manifest.id); mount(record);
+          }
+          proposal = null; review.replaceChildren(); render(); launchers();
+          $('extension-source').open = false;
+          $('extension-status').textContent = 'Модуль добавлен.';
         }));
       $('extension-status').textContent = 'Проверь расширение и его доступ.';
     } catch (error) { $('extension-status').textContent = `Не удалось загрузить: ${error.message} Проверь URL и CORS на хостинге.`; }
     finally { loading = false; }
   }
-  $('open-extensions').onclick = () => { menu.close(); manager.hidden = false; render(); blocked(); };
-  $('close-extensions').onclick = () => { manager.hidden = true; blocked(); };
-  manager.addEventListener('click', e => { if (e.target === manager) { manager.hidden = true; blocked(); } });
+  $('open-extensions').onclick = () => {
+    if (session.role !== 'gm') return;
+    menu.close(); hideTooltip(); manager.hidden = false; blocked();
+    $('extension-source').open = false; $('close-extensions').focus(); render(); loadCatalog();
+  };
+  function closeManager() {
+    catalogRequest++; manager.hidden = true; blocked();
+    $('extensions-toggle').focus(); hideTooltip();
+  }
+  $('close-extensions').onclick = closeManager;
+  manager.addEventListener('click', e => { if (e.target === manager) closeManager(); });
   $('extension-install-form').onsubmit = e => { e.preventDefault(); inspect($('extension-url').value.trim()); };
-  $('extension-example').onclick = () => inspect(new URL('./examples/extensions/initiative/manifest.json', window.location.href).href);
-  const escape = e => { if (e.key === 'Escape' && !manager.hidden) { e.preventDefault(); manager.hidden = true; blocked(); } };
+  const escape = e => { if (e.key === 'Escape' && !manager.hidden) { e.preventDefault(); closeManager(); } };
   window.addEventListener('keydown', escape);
   for (const record of host.records()) { try { mount(record); } catch (error) { notify(`Расширение не запущено: ${error.message}`, true); } }
   launchers();
@@ -146,12 +233,13 @@ export function installExtensions({ state, commands, session, persist, notify, r
     cameraChanged() { host.emit('camera.change'); }, host,
     sync() {
       const records = host.records();
+      if (!manager.hidden && renderedSettings !== JSON.stringify(records)) render();
       for (const id of [...panes.keys()]) if (!records.some(r => r.manifest.id === id && r.enabled && canLoad(r.manifest, session))) removePane(id);
       for (const record of records) if (record.enabled && canLoad(record.manifest, session) && signatures.get(record.manifest.id) !== JSON.stringify(record)) {
         removePane(record.manifest.id); try { mount(record); } catch (error) { notify(error.message, true); }
       }
       launchers();
     },
-    dispose() { menu.dispose(); hideTooltip(); host.dispose(); overlays.dispose(); for (const id of [...panes.keys()]) removePane(id); window.removeEventListener('keydown', escape); },
+    dispose() { catalogRequest++; menu.dispose(); hideTooltip(); host.dispose(); overlays.dispose(); for (const id of [...panes.keys()]) removePane(id); window.removeEventListener('keydown', escape); },
   };
 }

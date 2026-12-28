@@ -9,8 +9,8 @@ test('screen controls stay above, left, right and below a projected figure', () 
   assert.ok(layout.turn.y < 300);
   assert.ok(layout.left.x < 400 && layout.right.x > 400);
   assert.equal(layout.left.y,layout.right.y);
-  assert.ok(layout.lock.y > 300);
-  assert.ok(layout.visible.x < layout.lock.x && layout.text.x > layout.lock.x);
+  assert.ok(layout.actions.y > 300);
+  assert.equal(layout.actions.x,400);
 });
 
 test('handles remain inside viewport at edges', () => {
@@ -18,6 +18,14 @@ test('handles remain inside viewport at edges', () => {
   for (const position of Object.values(layout)) {
     assert.ok(position.x >= 0 && position.x <= 600);
     assert.ok(position.y >= 0 && position.y <= 500);
+  }
+});
+
+test('a full action row fits at both edges without hiding behind the tool rail', () => {
+  for (const width of [320, 390, 1280]) for (const x of [0, width - 8]) {
+    const { actions } = overlayPositions({ minX:x, maxX:x+8, minY:500, maxY:530 }, width, 640, 60);
+    assert.ok(actions.x >= 114 && actions.x <= width - 114 - (width <= 760 ? 64 : 90));
+    assert.ok(actions.y <= 640 - 60 - 24);
   }
 });
 
