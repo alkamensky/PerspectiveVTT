@@ -12,6 +12,7 @@ import { createSceneEditor } from './ui/sceneEditor.js';
 import { createSceneController } from './controllers/scenes.js';
 import { createAssetController } from './controllers/assets.js';
 import { createTools } from './ui/tools.js';
+import { TableHistory } from './core/undo.js';
 import { installUIEvents } from './ui/events.js';
 import { createAssetAdd } from './ui/assetAdd.js';
 import { initializeFolderStorage, installFolderLibrary } from './ui/folderLibrary.js';
@@ -34,10 +35,18 @@ export async function startApplication({ initializeStorage = initializeFolderSto
   if (!['gm', 'player'].includes(session.role) || typeof session.playerId !== 'string' || !session.playerId) throw new Error('Некорректная сессия.');
   const identity = Object.seal({ role: session.role, playerId: session.playerId });
   let extensions, multiplayer;
+  state.localHistory = new TableHistory();
+  state.tableStep = 0;
   const commands = createCommands(state, method => { extensions?.changed(method); multiplayer?.capture(); });
   const feedback = createFeedback(state);
   const localPersist = feedback.persist;
-  feedback.persist = () => { multiplayer?.capture(); localPersist(); };
+  feedback.persist = () => {
+    if (!multiplayer?.connection?.applying) {
+      multiplayer?.capture(); multiplayer?.connection?.flush();
+      if (!state.view?.input?.draggingId && !state.view?.input?.rotatingId && !state.handleReadout) state.tableStep++;
+    }
+    localPersist();
+  };
   if (identity.role === 'player') document.body?.classList.add('room-player');
   installFolderLibrary({ state, notify: feedback.notify, flush: feedback.flush });
   const panels = createPanels({
@@ -110,7 +119,8 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     renderShelf: (...args) => libraryUI.renderShelf(...args),
     renderLibrary: (...args) => libraryUI.renderLibrary(...args),
   });
-  const tools = createTools({ state });
+  const tools = createTools({ state, connection: () => multiplayer?.connection ?? room, notify: feedback.notify,
+    persist: feedback.persist, refresh: selectionUI.renderSelection });
   state.characterManager = createCharacters({ state, persist: feedback.persist, notify: feedback.notify,
     refresh: async () => { await libraryUI.renderShelf(); if (!$('library-backdrop').hidden) await libraryUI.renderLibrary(); },
     importFile: (...args) => assetController.importFile(...args), openBaseEditor: baseEditor.open });
@@ -131,6 +141,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     canTransform: id => identity.role === 'gm' || commands.figure(id)?.kind !== 'map-tile',
     onTransform: (id, patch) => commands.updateFigure(id, patch),
     onSelect: () => { selectionUI.renderSelection(); extensions?.selectionChanged(); },
+    onTableFrame: tools.frame,
     onSelectionProjection: selectionUI.drawSelectionControls,
     onLabelsProjection: selectionUI.drawWorldLabels,
     onMoveEnd: () => feedback.persist(),
@@ -175,7 +186,8 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     activateAsset: (...args) => assetController.activateAsset(...args),
     currentPlacement: (...args) => sceneController.currentPlacement(...args),
     rotateSelected: (...args) => selectionUI.rotateSelected(...args),
-    installRuler: (...args) => tools.installRuler(...args),
+    installTableTools: tools.install,
+    undoTable: tools.undo,
     closeAdd: assetAdd.closeAdd,
   });
   assetAdd.install();
@@ -201,7 +213,7 @@ export async function startApplication({ initializeStorage = initializeFolderSto
     refresh: () => { sceneController.renderSceneLabels(); if (!(document.activeElement instanceof HTMLInputElement)) selectionUI.renderSelection(); if (identity.role === 'gm') libraryUI.renderShelf(); },
     refreshCameraBlock: panels.refreshCameraBlock, extensions: () => extensions,
   });
-  state.view.dispose = () => { scenePicker.dispose(); multiplayer.dispose(); extensions.dispose(); disposeView(); };
+  state.view.dispose = () => { tools.dispose(); scenePicker.dispose(); multiplayer.dispose(); extensions.dispose(); disposeView(); };
   tools.setTool('select');
   if (!sessionStorage.getItem('hollowtable-0.5-welcome')) {
     sessionStorage.setItem('hollowtable-0.5-welcome', '1');

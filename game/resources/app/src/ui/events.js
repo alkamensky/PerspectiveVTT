@@ -27,7 +27,8 @@ export function installUIEvents({
   activateAsset,
   currentPlacement,
   rotateSelected,
-  installRuler,
+  installTableTools,
+  undoTable,
   closeAdd,
 }) {
 
@@ -96,20 +97,26 @@ export function installUIEvents({
     });
     viewport.addEventListener('dragleave', e => { if (!viewport.contains(e.relatedTarget)) $('drop-target').hidden = true; });
     window.addEventListener('dragend', () => { $('drop-target').hidden = true; });
-    installRuler();
+    installTableTools();
     window.addEventListener('keydown', e => {
       if (e.defaultPrevented || state.textModal || state.gridModal || state.sceneMenu || state.extensionMenu) return;
       if (state.extensionModal || state.networkModal || state.networkBlocked || state.networkLoading) return;
       if (!$('base-editor-backdrop').hidden) return;
       if (!$('asset-add-backdrop').hidden) { if (e.key === 'Escape') { e.preventDefault(); closeAdd(); } return; }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.target.isContentEditable) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z')) {
+        if (state.active?.config.perspective === 'package' || !$('library-backdrop').hidden || !$('help-backdrop').hidden) return;
+        e.preventDefault();
+        if (!e.repeat) undoTable();
+        return;
+      }
       if (state.view.handleKey(e, true)) { e.preventDefault(); return; }
       if (e.key === 'Escape') {
         if (!($('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden)) { showLibrary(false); showHelp(false); setPopover(false); showCameraPanel(false); return; }
         if (state.view.cameraInfo().mode === 'follow') { e.preventDefault(); returnToTable(); return; }
         if (document.pointerLockElement === $('render-canvas')) { document.exitPointerLock(); return; }
         showLibrary(false); showHelp(false); setPopover(false); showCameraPanel(false); state.view.select(null);
-        if (state.toolMode === 'measure') setTool('select');
+        if (['measure', 'marker'].includes(state.toolMode)) setTool('select');
       }
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'KeyZ' && $('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden) { e.preventDefault(); rotateSelected(-15); }
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'KeyC' && $('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden) { e.preventDefault(); rotateSelected(15); }
@@ -119,6 +126,7 @@ export function installUIEvents({
       if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); }
       if (e.key.toLowerCase() === 'v') setTool('select');
       if (e.key.toLowerCase() === 'r') setTool('measure');
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'KeyM') setTool('marker');
       if (e.key.toLowerCase() === 'h') setTool('pan');
     });
     window.addEventListener('keyup', e => { if (state.view.handleKey(e, false)) e.preventDefault(); });

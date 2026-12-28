@@ -8,6 +8,9 @@ export async function buildToken(entry, host, isCurrent) {
   const material = new B.StandardMaterial(`token-material:${entry.record.id}`, host.scene);
   material.disableLighting = true; material.specularColor = B.Color3.Black();
   material.emissiveColor = B.Color3.White(); material.backFaceCulling = false;
+  // Transparent pixels must not write the selection stencil.
+  material.transparencyMode = B.Material.MATERIAL_ALPHATESTANDBLEND;
+  material.alphaCutOff = .05;
   entry.tokenMaterial = material;
   const face = B.MeshBuilder.CreateGround(`token:${entry.record.id}`, { width: 1, height: 1 }, host.scene);
   face.parent = entry.visual; face.position.y = .055;

@@ -1,3 +1,5 @@
+import { createTableChannel, tableSnapshot, memberColor } from './table.mjs';
+import { TableHistory } from '../src/core/undo.js';
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile, lstat } from 'node:fs/promises';
@@ -36,11 +38,11 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
   async function persist(room) {
     const temp = join(room.path, `state-${random()}.tmp`);
     try {
-      await writeFile(temp, JSON.stringify({ id: room.id, name: room.name, project: room.project, revision: room.revision, inviteHash: room.inviteHash, members: room.members, assets: room.assets }), { mode: 0o600 });
+      await writeFile(temp, JSON.stringify({ id: room.id, name: room.name, project: room.project, revision: room.revision, inviteHash: room.inviteHash, members: room.members, assets: room.assets, marks: room.marks }), { mode: 0o600 });
       await rename(temp, join(room.path, 'room.json'));
     } finally { await rm(temp, { force: true }); }
   }
-  const runtime = value => ({ ...value, path: join(directory, value.id), peers: new Set(), queue: Promise.resolve(), uploads: 0 });
+  const runtime = value => ({ marks: [], ...value, path: join(directory, value.id), peers: new Set(), queue: Promise.resolve(), uploads: 0 });
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^[a-f0-9]{48}$/.test(entry.name)) continue;
     try { const data = JSON.parse(await readFile(join(directory, entry.name, 'room.json'), 'utf8')); data.project = validateProject(data.project); if (data.id !== entry.name || !Array.isArray(data.members) || !data.assets) throw new Error('Некорректная комната.'); rooms.set(data.id, runtime(data)); }
@@ -50,8 +52,9 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
   function member(room, token) { const m = room.members.find(m => same(m.tokenHash, hash(token || ''))); if (!m) throw error('Нет доступа к комнате.', 401); return m; }
   const bearer = req => req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
   function metadata(room, project) { return [...assetReferences(project)].flatMap(id => room.assets[id] ? [{ id, name: room.assets[id].name, kind: room.assets[id].kind, size: room.assets[id].size, hash: room.assets[id].hash }] : []); }
-  function presence(room) { return [...new Map([...room.peers].filter(p => p.member).map(p => [p.member.id, { id: p.member.id, name: p.member.name, role: p.member.role }])).values()]; }
+  function presence(room) { return [...new Map([...room.peers].filter(p => p.member && p.ws.readyState === 1).map(p => [p.member.id, { id: p.member.id, name: p.member.name, role: p.member.role, color: memberColor(room, p.member) }])).values()]; }
   function send(peer, data) { if (peer.ws.readyState !== 1) return; if (peer.ws.bufferedAmount > 4 * 1024 * 1024) { peer.ws.close(1013, 'Slow connection'); return; } peer.ws.send(JSON.stringify(data)); }
+  const table = createTableChannel({ send, serialize, persist, presence, broadcast });
   function snapshot(room, m) { const project = visibleProject(room.project, m.role); return { project, assets: metadata(room, project), revision: room.revision, session: { role: m.role, playerId: m.id }, name: room.name, members: presence(room) }; }
   function broadcast(room) {
     for (const peer of room.peers) {
@@ -177,21 +180,32 @@ export async function createRoomServer({ root, directory, port = 30000, host = '
           const identity = member(room, data.token);
           if (room.peers.size >= 16 && ![...room.peers].some(p => p.member.id === identity.id)) throw error('Не более 16 соединений.');
           peer.member = identity; peer.room = room;
+          peer.historyId = random();
+          room.history ??= new TableHistory();
           // One connection per identity, so reload/reconnect cannot create conflicting writers.
           for (const old of room.peers) if (old.member.id === peer.member.id) old.ws.close(4002, 'Reconnected elsewhere');
           room.peers.add(peer); clearTimeout(timeout); peer.previous = visibleProject(room.project, peer.member.role);
-          send(peer, { type: 'snapshot', ...snapshot(room, peer.member) }); broadcast(room); return;
+          send(peer, { type: 'snapshot', table: tableSnapshot(room), ...snapshot(room, peer.member) }); broadcast(room); return;
         }
         const room = peer.room;
+        if (!room.peers.has(peer) || ws.readyState !== 1) throw error('Соединение закрыто.');
+        if (['signal', 'selection', 'mark', 'erase', 'profile', 'undo'].includes(data.type)) {
+          await table.receive(peer, data);
+          if (data.ack && validId(data.id)) send(peer, { type: 'ack', id: data.id, revision: room.revision });
+          return;
+        }
         if (data.type !== 'operations' || !validId(data.id)) throw error('Неизвестное сообщение.');
-        if (!room.peers.has(peer)) throw error('Соединение закрыто.');
         await serialize(room, async () => {
           if (!rooms.has(room.id)) throw error('Комната закрыта.');
           if (peer.member.receipts.includes(data.id)) { send(peer, { type: 'ack', id: data.id, revision: room.revision }); return; }
           const next = updateProject(room.project, data.operations, peer.member.role);
           const receipts = [...peer.member.receipts, data.id].slice(-128);
-          await persist({ ...room, project: next, revision: room.revision + 1, members: room.members.map(m => m === peer.member ? { ...m, receipts } : m) });
+          const switched = room.project.activeId !== next.activeId;
+          const marks = room.marks.filter(m => next.scenes.some(s => s.id === m.sceneId));
+          await persist({ ...room, project: next, marks, revision: room.revision + 1, members: room.members.map(m => m === peer.member ? { ...m, receipts } : m) });
+          table.recordFigures(peer, next, data);
           room.project = next; room.revision++; peer.member.receipts = receipts;
+          room.marks = marks; table.reconcile(room, switched);
           // Ack precedes the canonical delta on this ordered WebSocket.
           send(peer, { type: 'ack', id: data.id, revision: room.revision }); broadcast(room);
         });

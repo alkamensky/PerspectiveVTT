@@ -138,8 +138,9 @@ export function createSelectionUI({
 
   function updateSelected(key, value) {
     const fig = selectedRecord(); if (!fig) return;
-    state.view.updateItem(commands.updateFigure(fig.id, { [key]: value })); renderSelection(); persist();
+    state.view.updateItem(commands.updateFigure(fig.id, { [key]: value })); renderSelection();
     if (['base', 'rotation', 'scale'].includes(key)) state.view.updateItem(commands.snapFigure(fig.id));
+    persist();
   }
   const labelNodes = new Map();
   function drawWorldLabels(items) {

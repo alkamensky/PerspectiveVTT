@@ -42,6 +42,7 @@ export class VTTView {
       this.lastFrame = now;
       this.tickCamera(dt);
       this.scene.render();
+      this.callbacks.onTableFrame?.();
       this.callbacks.onSelectionProjection?.(this.selectionProjection());
       if (this.callbacks.onLabelsProjection) this.callbacks.onLabelsProjection(this.labelsProjection());
     });

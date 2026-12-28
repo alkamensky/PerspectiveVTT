@@ -110,6 +110,7 @@ export function installMultiplayer({ state, session, room, notify, persist, flus
     current?.dispose(); current = connection; uploaded.clear();
     Object.assign(session, connection.session);
     state.roomSession = true;
+    state.localHistory?.stacks.clear();
     if (credentials) { sessionStorage.setItem(SESSION_KEY, JSON.stringify(credentials)); if (connection.session.role === 'gm') localStorage.setItem(OWNER_SESSION_KEY, JSON.stringify(credentials)); }
     connection.listeners.add(display);
     connection.attach({ state, apply: reconciler, onError: message => notify(message, true) });

@@ -33,10 +33,8 @@
       <div id="drop-target" class="drop-target" hidden><span class="drop-symbol">↓</span><strong>Отпусти на игровое поле</strong><span>Объект появится в указанном месте</span></div>
       <div id="placement-status" class="placement-status" role="status" hidden></div>
       <div id="asset-drag-visual" class="asset-drag-visual" aria-hidden="true" hidden></div>
-      <div id="ruler-overlay" class="ruler-overlay" hidden>
-        <svg id="ruler-svg" class="ruler-svg" aria-hidden="true"><line id="ruler-line" x1="0" y1="0" x2="0" y2="0" stroke="#f4ba80" stroke-width="2" stroke-dasharray="7 4"/><circle id="ruler-start" r="4.5" cx="0" cy="0" fill="#fff0ca"/><circle id="ruler-end" r="4.5" cx="0" cy="0" fill="#fff0ca"/></svg>
-        <div id="ruler-readout" class="ruler-readout" hidden>0 клеток</div>
-      </div>
+      <canvas id="table-ink" aria-hidden="true"></canvas>
+      <div id="mark-author" hidden></div>
     </div>
 
     <header class="floating-header">
@@ -118,9 +116,37 @@
       </section>
     </div>
 
+    <div id="roster" hidden>
+      <button id="roster-toggle" aria-label="Игроки онлайн" title="Игроки онлайн" aria-expanded="false" aria-controls="roster-panel">
+        <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#users"></use></svg>
+        <span id="roster-count"></span><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+      </button>
+      <section id="roster-panel" aria-label="Игроки онлайн" hidden>
+        <strong>В комнате</strong>
+        <ul id="roster-list"></ul>
+        <form id="profile-form" hidden>
+          <div><input id="profile-name" class="form-input" required maxlength="60" aria-label="Мой ник" autocomplete="off"/><button class="primary" type="submit">Сохранить</button></div>
+          <div id="profile-colors" role="group" aria-label="Мой цвет"></div>
+        </form>
+      </section>
+    </div>
+    <div id="table-modes" hidden>
+      <div id="measure-modes" role="group" aria-label="Линейка" hidden>
+        <button data-ink="measure" title="Расстояние по плоскости"><svg class="hud-icon" viewBox="0 0 24 24"><path d="M5 18 19 6"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg>По прямой</button>
+        <button data-ink="cells" title="Шаги между центрами клеток"><svg class="hud-icon" viewBox="0 0 24 24"><use href="./src/ui/icons.svg#grid"></use></svg>По клеткам</button>
+      </div>
+      <div id="marker-modes" role="group" aria-label="Маркер" hidden>
+        <button data-ink="pen" title="Свободная линия"><svg class="hud-icon" viewBox="0 0 24 24"><path d="m4 16 12-12 4 4-12 12-5 1zM14 6l4 4"/></svg>Ручка</button>
+        <button data-ink="arrow" title="Провести стрелку"><svg class="hud-icon" viewBox="0 0 24 24"><path d="M4 20 20 4M8 4h12v12"/></svg>Стрелка</button>
+        <button data-ink="cell" title="Выделить клетку"><svg class="hud-icon" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7z" fill="currentColor" fill-opacity=".25"/></svg>Клетка</button>
+        <button data-ink="pointer" title="Показывать курсор без следа"><svg class="hud-icon" viewBox="0 0 24 24"><use href="./src/ui/icons.svg#cursor"></use></svg>Указатель</button>
+        <button data-ink="erase" title="Проведи с зажатой ЛКМ · ГМ может стирать любые отметки"><svg class="hud-icon" viewBox="0 0 24 24"><path d="m3 14 11-11 7 7-10 11H9zM8 9l7 7M10 21h11"/></svg>Ластик</button>
+      </div>
+    </div>
     <nav id="tool-rail" class="tool-rail" aria-label="Инструменты поля">
       <button class="tool-button active" data-tool="select" aria-keyshortcuts="V" title="Выбор и перемещение (V)" aria-label="Выбор и перемещение"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#cursor"></use></svg></span><span>Выбор</span><kbd class="tool-key" aria-hidden="true">V</kbd></button>
       <button class="tool-button" data-tool="measure" aria-keyshortcuts="R" title="Линейка (R)" aria-label="Линейка"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#ruler"></use></svg></span><span>Линейка</span><kbd class="tool-key" aria-hidden="true">R</kbd></button>
+      <button class="tool-button" data-tool="marker" aria-keyshortcuts="M" title="Маркер (M)" aria-label="Маркер"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 12-13a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L7 21H3zM12 7l5 5M3 21h16"/></svg></span><span>Маркер</span><kbd class="tool-key" aria-hidden="true">M</kbd></button>
       <button class="tool-button" data-tool="pan" aria-keyshortcuts="H" title="Перемещение камеры (H)" aria-label="Перемещение камеры"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#hand"></use></svg></span><span>Рука</span><kbd class="tool-key" aria-hidden="true">H</kbd></button>
       <button class="tool-button" id="open-camera-menu" title="Выбрать режим камеры" aria-label="Режимы камеры" aria-controls="camera-panel" aria-expanded="false"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="./src/ui/icons.svg#camera"></use></svg></span><span>Камера</span></button>
       <button class="tool-button" data-tool="maps" data-only-2d data-gm-only title="Перемещение и размер дополнительных карт" aria-label="Редактировать карты"><span class="tool-glyph"><svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="./src/ui/icons.svg#map"></use></svg></span><span>Карты</span></button>
@@ -251,7 +277,7 @@
     <div id="help-backdrop" class="modal-backdrop" hidden>
       <div class="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title"><div class="modal-inline-title"><h2 id="help-title">Управление PerspectiveVTT</h2><button id="close-help" class="modal-x" aria-label="Закрыть">×</button></div>
         <p>Внизу находятся сцены, карты и миниатюры. Выбери категорию и перетащи элемент на поле. Новые элементы добавляются через кнопку «Библиотека».</p>
-        <div class="help-list" data-only-2d><div><kbd>ЛКМ по токену</kbd><span>Выбрать и переместить</span></div><div><kbd>ЛКМ по пустому месту / ПКМ / СКМ</kbd><span>Сдвинуть карту</span></div><div><kbd>Колесо</kbd><span>Масштаб к курсору</span></div><div><kbd>WASD / стрелки</kbd><span>Перемещение обзора</span></div><div><kbd>Z / C</kbd><span>Поворот токена</span></div><div><kbd>Delete / Ctrl+D</kbd><span>Удалить / дублировать</span></div></div><div class="help-list" data-only-3d><div><kbd>Камера → Обзор</kbd><span>WASD — движение, колесо — приблизиться/отдалиться, ЛКМ по пустому месту — сдвиг кадра, ПКМ — поворот взгляда, зажатое колёсико + мышь — вращение камеры вокруг точки на поле. Q/E — высота, Shift — быстрее.</span></div><div><kbd>Камера → За фигуркой</kbd><span>Выбери фигурку; WASD — переместить, ПКМ + мышь — повернуть её и камеру, колесо — дистанция</span></div><div><kbd>⌖ Захватить курсор</kbd><span>Свободно осматриваться мышью; Esc — отпустить курсор</span></div><div><kbd>Выбери фигурку</kbd><span>Кнопки вокруг неё: ↶/↷ — поворот по 15°, ⟳ — плавное вращение, −/↕/+ — масштаб</span></div><div><kbd>Z / C</kbd><span>Повернуть выбранную фигурку на 15°</span></div><div><kbd>Q / E за фигуркой</kbd><span>Повернуть фигурку с клавиатуры</span></div><div><kbd>ЛКМ по фигурке</kbd><span>Выбрать и перетащить</span></div><div><kbd>V / R / H</kbd><span>Выбор / линейка / рука</span></div><div><kbd>Esc / F</kbd><span>Открепиться от фигурки и продолжить обзор</span></div><div><kbd>Delete / Ctrl+D</kbd><span>Удалить / дублировать</span></div></div>
+        <div class="help-list" data-only-2d><div><kbd>ЛКМ по токену</kbd><span>Выбрать и переместить</span></div><div><kbd>ЛКМ по пустому месту / ПКМ / СКМ</kbd><span>Сдвинуть карту</span></div><div><kbd>Колесо</kbd><span>Масштаб к курсору</span></div><div><kbd>WASD / стрелки</kbd><span>Перемещение обзора</span></div><div><kbd>Ctrl+Z</kbd><span>Отменить своё последнее действие на столе</span></div><div><kbd>Z / C</kbd><span>Поворот токена</span></div><div><kbd>Delete / Ctrl+D</kbd><span>Удалить / дублировать</span></div></div><div class="help-list" data-only-3d><div><kbd>Камера → Обзор</kbd><span>WASD — движение, колесо — приблизиться/отдалиться, ЛКМ по пустому месту — сдвиг кадра, ПКМ — поворот взгляда, зажатое колёсико + мышь — вращение камеры вокруг точки на поле. Q/E — высота, Shift — быстрее.</span></div><div><kbd>Камера → За фигуркой</kbd><span>Выбери фигурку; WASD — переместить, ПКМ + мышь — повернуть её и камеру, колесо — дистанция</span></div><div><kbd>⌖ Захватить курсор</kbd><span>Свободно осматриваться мышью; Esc — отпустить курсор</span></div><div><kbd>Выбери фигурку</kbd><span>Кнопки вокруг неё: ↶/↷ — поворот по 15°, ⟳ — плавное вращение, −/↕/+ — масштаб</span></div><div><kbd>Ctrl+Z</kbd><span>Отменить своё последнее действие на столе</span></div><div><kbd>Z / C</kbd><span>Повернуть выбранную фигурку на 15°</span></div><div><kbd>Q / E за фигуркой</kbd><span>Повернуть фигурку с клавиатуры</span></div><div><kbd>ЛКМ по фигурке</kbd><span>Выбрать и перетащить</span></div><div><kbd>V / R / H</kbd><span>Выбор / линейка / рука</span></div><div><kbd>Esc / F</kbd><span>Открепиться от фигурки и продолжить обзор</span></div><div><kbd>Delete / Ctrl+D</kbd><span>Удалить / дублировать</span></div></div>
         <p class="muted-note">У ГМа данные хранятся в библиотеке, у игроков материалы сцены находятся в памяти вкладки. Расширения открываются значком слева, сетевая партия — справа.</p>
         <button id="help-done" class="primary full">Понятно</button>
       </div>
