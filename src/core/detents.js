@@ -8,10 +8,24 @@ export function softDetent(value, step, hold = step * .1) {
   const shoulder = half * (-2*u*u*u + 3*u*u) + (half-hold) * (u*u*u-u*u);
   return target + Math.sign(distance) * shoulder;
 }
+export const ROTATION_INTERVAL = 30;
+const ROTATION_CURVE = 2.5;
+
+// Each half interval eases towards its stop. At .38°/px the steepest slope
+// is .95°/px, so even midway between stops no whole degree is skipped.
+function rotationCurve(angle, exponent) {
+  const half = ROTATION_INTERVAL / 2;
+  const target = Math.round(angle / ROTATION_INTERVAL) * ROTATION_INTERVAL;
+  const offset = (angle - target) / half;
+  return target + Math.sign(offset) * half * Math.abs(offset) ** exponent;
+}
+
 export function dragRotation(original, pixels) {
-  const raw = original + pixels * .38, magnetic = softDetent(raw, 15, 1.2);
-  const value = anchored(original,raw,magnetic,softDetent(original,15,1.2),pixels);
-  return ((value) % 360 + 360) % 360;
+  // Undo the curve at grab time so a second drag starts at the displayed
+  // angle without pulling it a second time or losing the nearby stop.
+  const start = rotationCurve(Math.round(original), 1 / ROTATION_CURVE);
+  const value = Math.round(rotationCurve(start + pixels * .38, ROTATION_CURVE));
+  return (value % 360 + 360) % 360;
 }
 function anchored(original, raw, magnetic, startMagnetic, delta) {
   if (!delta) return original;

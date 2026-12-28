@@ -43,7 +43,7 @@ try {
     const sky = scene?.getMeshByName('space-background');
     return !!sky && sky.isPickable === false && sky.material.isReady(sky);
   });
-  await mkdir(new URL('artifacts/', root), { recursive: true });
+  await mkdir(new URL('artifacts/figure-menu/', root), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL('artifacts/space-background.png', root)) });
   assert.equal(await page.evaluate(() => localStorage.getItem('three-d-owlbear-scenes-v1')), null);
   assert.equal((await (await fetch('http://127.0.0.1:5198/api/library/status')).json()).path, temporary);
@@ -92,7 +92,8 @@ try {
   await page.locator('#asset-make-base').check();
   await page.locator('#add-assets-form [type=submit]').click();
   await page.locator('#asset-add-backdrop').waitFor({ state: 'hidden', timeout: 60000 });
-  await page.getByText('FBX', { exact: true }).first().waitFor();
+  await page.locator('.library-asset-card .asset-format').filter({ hasText: '3D' }).first().waitFor();
+  assert.equal(await page.evaluate(async () => (await (await import('/src/storage.js')).listAssets('figure'))[0]?.sourceFormat), 'FBX');
   await page.locator('.library-use').first().click();
   await waitForFigureCount(3);
   await page.waitForFunction(() => document.getElementById('save-status').textContent === '● Сохранено локально');
@@ -108,17 +109,16 @@ try {
     const height = Math.max(...meshes.map(mesh => mesh.getBoundingInfo().boundingBox.maximumWorld.y)) - Math.min(...meshes.map(mesh => mesh.getBoundingInfo().boundingBox.minimumWorld.y));
     return Math.abs(height - 3) < .001;
   }));
-  await page.locator('#selected-edit').click();
-  const clips = await page.locator('#object-animations option').allTextContents();
-  if (process.env.TEST_FBX) assert.ok(clips.some(name => name !== 'Анимаций нет'), 'FBX animations must survive conversion');
-  if (clips.some(name => name !== 'Анимаций нет')) {
-    await page.locator('#play-animation').click();
+  const clips = await page.locator('#figure-clips button').allTextContents();
+  if (process.env.TEST_FBX) assert.ok(clips.length, 'FBX animations must survive conversion');
+  if (clips.length) {
+    await page.locator('#handle-animation').click();
+    if (clips.length > 1) await page.locator('#figure-clips button').first().click();
     await page.waitForFunction(() => window.BABYLON.EngineStore.LastCreatedScene.animationGroups.some(group => group.isStarted));
   }
-  await page.locator('#close-properties').click();
   await page.locator('#dock-library').click();
   await page.locator('[data-library-category=characters]').click();
-  await page.getByText('FBX', { exact: true }).first().waitFor();
+  await page.locator('.library-asset-card .asset-format').filter({ hasText: '3D' }).first().waitFor();
   const placedId = await dragModelFromLibrary(page, 4);
   await waitForFigureCount(4);
   await page.waitForFunction(() => document.getElementById('save-status').textContent === '● Сохранено локально');

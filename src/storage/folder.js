@@ -1,4 +1,4 @@
-const DIRECTORIES = { image: 'Карты', map: 'Карты', figure: 'Персонажи', prop: 'Объекты', texture: 'Текстуры' };
+const DIRECTORIES = { image: 'Карты', map: 'Карты', figure: 'Персонажи', prop: 'Объекты', texture: 'Текстуры', scene: 'Сцены' };
 
 export async function contentHash(blob) {
   const bytes = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());

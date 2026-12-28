@@ -7,6 +7,7 @@ export function normalizeBase(value = {}) {
   const cells = [...new Map((Array.isArray(value.cells) ? value.cells : [[0, 0]]).filter(cell => Array.isArray(cell) && cell.length === 2 && cell.every(n => Number.isInteger(n) && Math.abs(n) <= radius)).map(cell => [cell.join(','), [...cell]])).values()];
   if (!cells.some(([q, r]) => q === 0 && r === 0)) cells.push([0, 0]);
   return { enabled: value.enabled !== false, shape: value.shape === 'custom' ? 'custom' : 'circle', grid, size,
+    modelRotation: Math.round(clamp(value.modelRotation, -180, 180, 0)),
     diameter: clamp(value.diameter, .5, 8, 1.35), height: clamp(value.height, .05, 1, .16),
     cellSize: clamp(value.cellSize, .25, 3, 1), textureId: typeof value.textureId === 'string' ? value.textureId : null, cells };
 }

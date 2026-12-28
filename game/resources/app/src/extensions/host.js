@@ -1,5 +1,5 @@
 import { canLoad, requirePermission, jsonData } from './policy.js';
-import { validateManifest } from './manifest.js';
+import { localModulePath, validateManifest } from './manifest.js';
 import { createExtensionAPI } from './api.js';
 
 const EVENTS = { 'scene.change': 'scene.read', 'figures.change': 'scene.read', 'selection.change': 'selection', 'storage.change': 'storage', 'camera.change': 'camera' };
@@ -56,7 +56,9 @@ export function createExtensionHost(options) {
     running.set(record.manifest.id, runtime);
     // Invalidate the old MessagePort on navigation/reload. The new SDK reconnects.
     frame.addEventListener('load', () => { runtime.port?.close(); runtime.port = null; runtime.events.clear(); options.onActions(record, []); options.onStop?.(record.manifest.id); });
-    frame.src = record.manifest.entry;
+    // A LAN player must load the installed package through their own room
+    // origin, even when the host connected to it through a loopback address.
+    frame.src = localModulePath(record.manifest.entry) || record.manifest.entry;
     container.append(frame); return frame;
   }
   function receive(event) {
@@ -106,7 +108,7 @@ export function createExtensionHost(options) {
         } catch { return false; }
       });
     },
-    install(manifest, grants) {
+    install(manifest, grants, enabled = false) {
       if (session.role !== 'gm') throw new Error('Устанавливать расширения может только ГМ.');
       const normalized = validateManifest(manifest, manifest.manifestUrl);
       if (!Array.isArray(grants) || grants.some(p => !normalized.permissions.includes(p))) throw new Error('Некорректные разрешения.');
@@ -114,7 +116,7 @@ export function createExtensionHost(options) {
       if (!previous && records.length >= 32) throw new Error('Не более 32 расширений на проект.');
       if (previous && previous.manifest.manifestUrl !== normalized.manifestUrl) throw new Error('Этот ID уже установлен с другого адреса. Сначала удали прежнее расширение.');
       stop(normalized.id);
-      const record = { manifest: normalized, grants: [...new Set(grants)], enabled: true };
+      const record = { manifest: normalized, grants: [...new Set(grants)], enabled: previous?.enabled ?? enabled };
       state.project.extensions = [...records.filter(r => r.manifest.id !== normalized.id), record];
       persist(); return record;
     },

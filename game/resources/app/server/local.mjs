@@ -1,6 +1,6 @@
 // Local app server plus the default on-disk assets library. Loopback only.
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDefaultLibrary, serveLibrary } from './library.mjs';
@@ -9,6 +9,7 @@ import { createHosting, isLocalSetupRequest, isPublicIPv4, isPublicIPv6 } from '
 import { routedIPv4 } from './network.mjs';
 import { createFirewallAccess } from './firewall.mjs';
 import { createExternalReachability } from './reachability.mjs';
+import { createTunnels, installedClients, checkTunnel } from './tunnels.mjs';
 
 
 // Shared lifecycle for the browser CLI and the Electron server worker.
@@ -26,19 +27,57 @@ export async function createLocalServer({ root = resolve(fileURLToPath(new URL('
   }
   const hosting = roomService && createHosting({ port: roomService.port, host: roomService.host, publicURL: roomService.publicURL, routedAddress: await routedIPv4(), externalCheck: env.HOLLOWTABLE_EXTERNAL_CHECK === '0' ? null : (network, options) => reachability.check(network, options) });
   const firewall = roomService && createFirewallAccess({ port: roomService.port });
+  const tunnels = roomService && createTunnels({
+    port: roomService.port, executables: installedClients(root, env),
+    verify: (origin, signal) => checkTunnel(origin, signal, reachability.issueProbe),
+  });
   const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary' };
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (['/api/multiplayer/setup', '/api/multiplayer/internet'].includes(url.pathname)) {
+      // Only the private GM server lists locally available SDK modules.
+      // Reading a catalog must not execute module code or change the campaign.
+      if (url.pathname === '/api/modules') {
+        if (!isLocalSetupRequest(req)) { res.writeHead(403); res.end(); return; }
+        if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }); res.end(); return; }
+        const directory = resolve(root, 'examples/extensions');
+        const folders = await readdir(directory, { withFileTypes: true });
+        const manifests = [];
+        for (const folder of folders) {
+          if (!folder.isDirectory()) continue;
+          const files = await readdir(resolve(directory, folder.name), { withFileTypes: true });
+          if (files.some(file => file.isFile() && file.name === 'manifest.json')) {
+            manifests.push('/examples/extensions/' + encodeURIComponent(folder.name) + '/manifest.json');
+          }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(manifests)); return;
+      }
+      if (['/api/multiplayer/setup', '/api/multiplayer/internet', '/api/multiplayer/tunnel'].includes(url.pathname)) {
         if (!isLocalSetupRequest(req)) { res.writeHead(403); res.end('Forbidden'); return; }
-        const method = url.pathname.endsWith('/internet') ? 'POST' : 'GET';
+        const method = url.pathname.endsWith('/setup') ? 'GET' : 'POST';
         if (req.method !== method) { res.writeHead(405, { Allow: method }); res.end(); return; }
         if (!roomService) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: roomStartupError || 'Сервер партии не запущен. Перезапусти PerspectiveVTT.' })); return; }
+        const tunnel = url.pathname.endsWith('/tunnel');
+        if (tunnel && req.headers['content-type']?.split(';')[0] !== 'application/json') { res.writeHead(415); res.end(); return; }
         let options;
         if (method === 'POST') {
           let body = ''; for await (const bytes of req) { body += bytes; if (body.length > 2048) { res.writeHead(413); res.end(); return; } }
           options = body ? JSON.parse(body) : {};
+        }
+        if (tunnel) {
+          const controller = new AbortController();
+          res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Cache-Control', 'no-store');
+          try {
+            if (options?.action === 'start') await tunnels.start(options, controller.signal);
+            else if (options?.action === 'login') await tunnels.login(controller.signal);
+            else if (options?.action === 'stop') tunnels.stop();
+            else if (options?.action !== 'status') throw new Error('Неизвестное действие.');
+            res.end(JSON.stringify(tunnels.snapshot()));
+          } catch (error) { res.writeHead(400); res.end(JSON.stringify({ error: error.message })); }
+          return;
         }
         if (method === 'POST' && !hosting.snapshot().localOnly) await firewall.ensure();
         const network = method === 'POST' ? await hosting.configure(options) : hosting.snapshot();
@@ -61,6 +100,7 @@ export async function createLocalServer({ root = resolve(fileURLToPath(new URL('
   let closing;
   function close() {
     return closing ||= (async () => {
+      tunnels?.stop();
       reachability.close();
       await new Promise((done, reject) => {
         if (!server.listening) return done();

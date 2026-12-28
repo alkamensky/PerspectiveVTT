@@ -1,6 +1,7 @@
 import { $, niceName } from '../ui/dom.js';
 import { listAssets, putAsset } from '../storage.js';
 import { isModelFile, prepareModel } from '../importers/models.js';
+import { deliverModel, needsCopy } from '../network/model-delivery.js';
 import { moveToFolder, foldersFor, folderOf } from '../core/libraryFolders.js';
 import { normalizeBase } from '../core/bases.js';
 import { normalizeModelSize } from '../core/modelSize.js';
@@ -35,6 +36,7 @@ export function createAssetController({
   async function activateAsset(asset, position = null) {
     if (state.uiBusy) { notify('Подожди окончания загрузки.', true); return; }
     if (asset.kind === 'scene') { await openScene(asset.id); return; }
+    if (state.active?.config.perspective === 'package') { notify('Добавляй материалы игровой сцены в её проект Vite.', true); return; }
     if (asset.kind === 'image') { if (state.view.is2d) await addFigure('map-tile', asset.name, asset.id, position, 'maps'); else await changeTexture(asset.id); return; }
     if (asset.kind === 'map') { if (state.view.is2d) { notify('Объёмная карта доступна в 3D-сцене. Для 2D выбери изображение карты.', true); return; } await changeMap(asset.id); return; }
     if (asset.kind === 'stock' || asset.kind === 'robot') { await addFigure(asset.kind, asset.name, null, position, asset.origin, asset.base, asset.modelSize); return; }
@@ -53,6 +55,8 @@ export function createAssetController({
       if (kind !== 'image' && /\.fbx$/i.test(file.name)) notify(`Подготовка FBX: ${file.name}…`);
       const prepared = kind === 'image' || imageToken ? { file, metadata: imageToken ? { mediaType: 'image' } : {} } : await prepareModel(file, companions);
       const asset = await putAsset(prepared.file, kind, { ...prepared.metadata, ...(!imageToken && ['figure', 'prop'].includes(kind) && options.base ? { base: normalizeBase(options.base) } : {}), ...(!imageToken && ['figure', 'prop'].includes(kind) && options.modelSize ? { modelSize: normalizeModelSize(options.modelSize) } : {}) });
+      // Prepare future room uploads without delaying placement or touching the source file.
+      if (needsCopy({ ...asset, size: prepared.file.size })) void deliverModel({ ...asset, blob: prepared.file });
       if (!imageToken && ['figure', 'prop'].includes(kind) && options.modelSize) {
         asset.modelSize = normalizeModelSize(options.modelSize);
         state.project.assetSizeDefaults ||= {}; state.project.assetSizeDefaults[asset.id] = asset.modelSize; persist();

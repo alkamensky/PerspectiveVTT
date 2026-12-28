@@ -1,7 +1,7 @@
 // Small, non-modal HUD menus share dismissal and keyboard behavior.
 export function createDisclosure({ id, root, trigger, panel, onChange, onOpen }) {
   let disposed = false;
-  const items = () => [...panel.querySelectorAll('button:not(:disabled)')];
+  const items = () => [...panel.querySelectorAll('button:not(:disabled):not([hidden])')];
   function setOpen(open, restoreFocus = false) {
     if (disposed) return;
     const wasOpen = !panel.hidden;
@@ -14,7 +14,8 @@ export function createDisclosure({ id, root, trigger, panel, onChange, onOpen })
     onChange?.(open);
     if (!open && restoreFocus) trigger.focus();
   }
-  trigger.onclick = () => setOpen(panel.hidden);
+  const toggle = () => setOpen(panel.hidden);
+  trigger.onclick = toggle;
   function triggerKeys(event) {
     if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
       event.preventDefault(); event.stopPropagation(); setOpen(true);
@@ -42,6 +43,7 @@ export function createDisclosure({ id, root, trigger, panel, onChange, onOpen })
   document.addEventListener('keydown', escape);
   setOpen(false);
   return {
+    toggle,
     close: restoreFocus => setOpen(false, restoreFocus),
     dispose() {
       setOpen(false); disposed = true;

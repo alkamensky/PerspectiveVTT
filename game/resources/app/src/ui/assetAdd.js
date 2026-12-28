@@ -3,11 +3,13 @@ import { isModelFile, isMapImage } from '../importers/models.js';
 import { normalizeBase } from '../core/bases.js';
 import { normalizeModelSize } from '../core/modelSize.js';
 import { createImportPreview } from './importPreview.js';
+import { readScenePackage } from '../scenes/archive.js';
 
 export function createAssetAdd({ state, sceneForm, saveSceneForm, importFile, notify, refreshCameraBlock, renderLibrary, libraryAction, openBaseEditor }) {
   let pending = [];
   let busy = false;
   let editing = false;
+  let manifest = null, checking = false, importError = '';
   let baseDraft = normalizeBase();
   let previewFile = null;
   let pendingCharacterId = null;
@@ -17,7 +19,25 @@ export function createAssetAdd({ state, sceneForm, saveSceneForm, importFile, no
     if (state.libraryCategory === 'scenes') {
       preview.dispose(); $('model-import-preview').hidden = true;
       const form = $('asset-add-settings').querySelector?.('form');
-      if (form) form.dataset.perspective = form.querySelector('[name=perspective]').value;
+      if (form) {
+        const select = form.elements.perspective;
+        const packaged = select.value === 'package';
+        form.dataset.perspective = select.value;
+        const button = form.querySelector('[type=submit]');
+        $('asset-batch-input').accept = packaged ? '.zip' : '.glb,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga' + (editing ? '' : ',.zip');
+        $('asset-file-formats').textContent = packaged ? 'ZIP · Scene SDK 1' : 'PNG · JPG · WebP · GLB · FBX' + (editing ? '' : ' · ZIP');
+        select.disabled = (editing && state.active.config.perspective === 'package') || !!manifest || checking || !!importError;
+        for (const control of form.querySelectorAll('input[type=number]')) control.disabled = packaged;
+        button.disabled = checking || !!importError || (packaged && !manifest && !editing);
+        button.textContent = checking ? 'Проверка ZIP…' : editing ? 'Сохранить параметры' : packaged ? 'Добавить сцену' : '＋ Создать сцену';
+        $('asset-drop-title').textContent = packaged ? 'Выбрать ZIP сцены' : editing ? 'Выбрать карту' : 'Добавить карту или ZIP сцены';
+        $('asset-upload-hint').textContent = packaged ? 'Один архив до 64 МБ. Сцена работает без сервера разработки Vite.' : editing ? 'Выбери карту. Для FBX добавь текстуры вместе с моделью.' : 'Можно начать с пустого поля. Для готовой игровой сцены перетащи ZIP из папки dist.';
+        if (packaged) {
+          $('package-info').classList.toggle('package-error', !!importError);
+          $('package-title').textContent = manifest ? 'Игровая ' + manifest.dimension.toUpperCase() + ' · SDK 1' : editing ? 'Игровая ' + state.active.config.dimension.toUpperCase() : 'Готовая сцена';
+          $('package-info').textContent = importError || (checking ? 'Проверяю содержимое…' : manifest ? 'Архив проверен. ' + manifest.entry + (editing ? ' заменит прежнюю сборку. Состояние сохранится.' : ' запустится при открытии сцены.') : editing ? 'Загрузи новый ZIP, чтобы обновить сцену с сохранением состояния.' : 'Выбери ZIP из dist. Вид сцены определится по scene.json.');
+        }
+      }
       return;
     }
     const models = pending.filter(isModelFile);
@@ -43,6 +63,7 @@ export function createAssetAdd({ state, sceneForm, saveSceneForm, importFile, no
     $('asset-add-backdrop').hidden = true;
     $('library-backdrop').hidden = false;
     pending = [];
+    manifest = null; checking = false; importError = '';
     preview.dispose(); $('model-import-preview').hidden = true;
     refreshCameraBlock();
     renderLibrary();
@@ -51,9 +72,12 @@ export function createAssetAdd({ state, sceneForm, saveSceneForm, importFile, no
   function showAdd(mode = 'new') {
     if (busy) return;
     editing = mode === 'edit'; pending = []; pendingCharacterId = null;
+    manifest = null; checking = false; importError = '';
     baseDraft = normalizeBase();
     previewFile = null; preview.dispose(); $('model-import-preview').hidden = true;
     const category = state.libraryCategory;
+    $('asset-batch-input').accept = '.glb,.fbx,.png,.jpg,.jpeg,.webp,.bmp,.tga';
+    $('asset-file-formats').textContent = 'PNG · JPG · WebP · GLB · FBX';
     $('library-backdrop').hidden = true;
     $('asset-add-backdrop').hidden = false;
     $('asset-add-title').textContent = editing ? 'Настройки сцены' : CATEGORIES[category].title;
@@ -71,8 +95,33 @@ export function createAssetAdd({ state, sceneForm, saveSceneForm, importFile, no
     renderPending(); refreshCameraBlock();
   }
 
-  function stageFiles(files) {
+  async function stageFiles(files) {
     if (busy) return;
+    if (state.libraryCategory === 'scenes') {
+      const form = $('asset-add-settings').querySelector('form');
+      const file = [...files].find(item => /\.zip$/i.test(item.name));
+      if (file) {
+        if (files.length !== 1 || (editing && state.active.config.perspective !== 'package')) {
+          notify('Добавь ZIP отдельно как новую игровую сцену.', true); return;
+        }
+        const batch = pending = [file];
+        form.elements.perspective.value = 'package';
+        manifest = null; checking = true; importError = ''; renderPending();
+        try {
+          const pkg = await readScenePackage(file);
+          if (batch !== pending) return;
+          manifest = pkg.manifest;
+          if (!editing) form.elements.namedItem('name').value = manifest.title;
+        } catch (e) {
+          if (batch !== pending) return;
+          importError = e.message;
+        }
+        checking = false; renderPending(); return;
+      }
+      if (form.elements.perspective.value === 'package' || manifest || importError) {
+        notify('Для игровой сцены нужен собранный ZIP.', true); return;
+      }
+    }
     const accepted = [...files].filter(file => isModelFile(file) || isMapImage(file) || /\.(tga|bmp)$/i.test(file.name));
     if (accepted.length !== files.length) notify('Поддерживаются GLB, FBX, PNG, JPG, WebP и текстуры FBX (BMP/TGA).', true);
     for (const file of accepted) {
@@ -89,17 +138,22 @@ export function createAssetAdd({ state, sceneForm, saveSceneForm, importFile, no
       const row = document.createElement('div'); row.className = 'pending-file';
       const name = document.createElement(isModelFile(file) ? 'button' : 'span'); name.textContent = file.name;
       if (isModelFile(file)) { name.type = 'button'; name.className = 'pending-preview-name'; name.title = 'Показать в 3D'; name.onclick = () => { previewFile = file; renderPreview(); }; }
-      const size = document.createElement('small'); size.textContent = `${(file.size / 1024 / 1024).toFixed(1)} МБ`;
+      const size = document.createElement('small');
+      size.textContent = file.size < 1024 * 1024 ? `${Math.ceil(file.size / 1024)} КБ` : `${(file.size / 1024 / 1024).toFixed(1)} МБ`;
       const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '×'; remove.title = 'Убрать файл';
       remove.disabled = busy;
-      remove.onclick = () => { if (!busy) { pending = pending.filter(item => item !== file); renderPending(); } };
+      remove.onclick = () => {
+        if (busy) return;
+        pending = pending.filter(item => item !== file);
+        manifest = null; checking = false; importError = ''; renderPending();
+      };
       row.append(name, size, remove); list.appendChild(row);
     }
     renderPreview();
   }
 
   async function submit(form) {
-    if (busy) return;
+    if (busy || checking || importError) return;
     const hasFbx = pending.some(file => /\.fbx$/i.test(file.name));
     const primary = pending.filter(file => isModelFile(file) || (!hasFbx && isMapImage(file)));
     if (state.libraryCategory === 'scenes' && primary.length > 1) { notify('Для сцены выбери одну карту. Файлы текстур FBX можно оставить.', true); return; }
@@ -109,7 +163,8 @@ export function createAssetAdd({ state, sceneForm, saveSceneForm, importFile, no
     if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'Добавление…'; }
     try {
       if (state.libraryCategory === 'scenes') {
-        if (!await saveSceneForm(form, editing, primary[0], pending)) return;
+        if (form.elements.perspective.value === 'package' && pending.length && !manifest) { notify('Выбери ZIP вместо карты.', true); return; }
+        if (!await saveSceneForm(form, editing, manifest ? pending[0] : primary[0], pending, manifest)) return;
       } else {
         const data = new FormData(form);
         const category = state.libraryCategory;

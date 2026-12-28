@@ -20,11 +20,12 @@ export class ServerLibrary {
     await request('project', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(project) });
   }
   async listAssets(kind) { return (await request('assets' + (kind ? '?kind=' + encodeURIComponent(kind) : ''))).json(); }
-  async getAsset(id) {
+  async getAsset(id, { modelBytes = false } = {}) {
     const metadata = (await this.listAssets()).find(asset => asset.id === id);
     if (!metadata) return null;
-    const blob = await (await request('assets/' + encodeURIComponent(id))).blob();
-    return { ...metadata, blob };
+    const response = await request('assets/' + encodeURIComponent(id));
+    if (modelBytes && /\.glb$/i.test(metadata.name)) return { ...metadata, bytes: await response.arrayBuffer() };
+    return { ...metadata, blob: await response.blob() };
   }
   async putAsset(record, preserveId = false) {
     const { blob, ...metadata } = record;
