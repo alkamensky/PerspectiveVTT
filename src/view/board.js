@@ -1,4 +1,6 @@
-import { gridMetrics, makeGridLines } from '../grids.js';
+import { gridMetrics } from '../grids.js';
+import { gridParameters } from './gridShader.js';
+import { enableSurfaceGrid } from './surfaceGrid.js';
 import { getAsset } from '../storage.js';
 import { babylon as B, color, safeSpan } from './engine.js';
 import { flatGridMaterial, makeFlatGrid, updateFlatGrid } from './flatGrid.js';
@@ -6,6 +8,7 @@ import { flatGridMaterial, makeFlatGrid, updateFlatGrid } from './flatGrid.js';
 export class BoardView {
   constructor(host) {
     this.host = host;
+    this.gridSpec = gridParameters(host.config);
     this.ground = null;
     this.board = null;
     this.gridLines = null;
@@ -16,6 +19,7 @@ export class BoardView {
 
   async configure(config, resetView = false) {
     this.host.config = { ...this.host.config, ...config };
+    this.gridSpec = gridParameters(this.host.config);
     this.disposeBase();
     const m = gridMetrics(this.host.config);
     const board = B.MeshBuilder.CreateBox('base_plate', { width: m.width + 0.24, depth: m.depth + 0.24, height: 0.17 }, this.host.scene);
@@ -47,12 +51,8 @@ export class BoardView {
       this.gridMaterial = flatGridMaterial(this.host);
       this.gridLines = makeFlatGrid(this.host, m.width, m.depth);
     } else {
-      const lines = makeGridLines(this.host.config, B.Vector3);
-      this.gridLines = B.MeshBuilder.CreateLineSystem('grid', { lines, updatable: false }, this.host.scene);
-      this.gridLines.color = color('#344962'); this.gridLines.alpha = .7;
+      enableSurfaceGrid(this.ground, this.host);
     }
-    this.gridLines.isPickable = false;
-    this.gridLines.isVisible = this.host.config.showGrid !== false;
 
     await this.loadMaterials(floor);
     if (resetView) this.host.camera.fitCamera();
@@ -106,6 +106,7 @@ export class BoardView {
   }
   setGridSettings(patch) {
     Object.assign(this.host.config, patch);
+    this.gridSpec = gridParameters(this.host.config);
     updateFlatGrid(this.gridMaterial, this.host.config);
   }
 
@@ -134,7 +135,10 @@ export class BoardView {
       }
       for (const node of instance.rootNodes) {
         for (const n of [node, ...(node.getDescendants?.(false) || [])]) {
-          if (n instanceof B.AbstractMesh) n.metadata = { ...n.metadata, surface: true };
+          if (n instanceof B.AbstractMesh) {
+            n.metadata = { ...n.metadata, surface: true };
+            if (!this.host.isGame) enableSurfaceGrid(n, this.host);
+          }
         }
       }
       for (const group of instance.animationGroups) group.stop();

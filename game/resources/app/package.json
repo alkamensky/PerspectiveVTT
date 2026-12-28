@@ -1,6 +1,6 @@
 {
   "name": "perspective-vtt",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "private": true,
   "type": "module",
   "description": "Virtual tabletop with a desktop host and browser players",

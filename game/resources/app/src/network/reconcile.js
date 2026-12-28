@@ -2,6 +2,8 @@ import { assetReferences } from './protocol.js';
 import { DEFAULT_CONFIG } from '../core/project.js';
 function configKey(config) {
   const normalized = { ...DEFAULT_CONFIG, ...config };
+  // This flag has a live renderer update. Rebuilding the board resets remote cameras.
+  delete normalized.showGrid;
   return JSON.stringify(Object.keys(normalized).sort().map(key => [key, normalized[key]]));
 }
 
@@ -27,6 +29,9 @@ export function createRoomReconciler({ state, refresh, persist, extensions, refr
           extensions()?.changed('openScene');
         }
         if (switched || configChanged) await state.view.configure(scene.config, true, false);
+        else if ((state.view.config.showGrid !== false) !== (scene.config.showGrid !== false)) {
+          state.view.setGridVisible(scene.config.showGrid !== false);
+        }
         if (scene !== state.active) { dirty = true; continue; }
         const ids = new Set(scene.figures.map(f => f.id));
         for (const id of [...state.view.entries.keys()]) if (!ids.has(id) && !state.draggingAsset) state.view.removeItem(id);

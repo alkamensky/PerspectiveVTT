@@ -3,8 +3,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
 const root = new URL('../', import.meta.url);
-const manifest = JSON.parse(await readFile(new URL('.github/portable-0.14.1.sha256.json', root), 'utf8'));
-assert.equal(Object.keys(manifest).length, 1289, 'Incomplete canonical 0.14.1 manifest');
+const manifest = JSON.parse(await readFile(new URL('.github/portable-0.14.2.sha256.json', root), 'utf8'));
+assert.equal(Object.keys(manifest).length, 1291, 'Incomplete canonical 0.14.2 manifest');
 assert.ok(manifest['PerspectiveVTT.exe'] && manifest['resources/app/package.json']);
 for (const [path, hash] of Object.entries(manifest)) {
   assert.ok(path && !path.startsWith('/') && !path.includes('\\') && !path.includes(':') && !path.split('/').includes('..'), `Unsafe manifest path: ${path}`);
