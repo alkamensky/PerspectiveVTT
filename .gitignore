@@ -9,10 +9,8 @@
 *.lnk
 .DS_Store
 Thumbs.db
-# Local campaign data and unrelated reference workspace
-/assets/
-/rooms/
-/обучение/
+
+# Environment and editor settings
 **/.env
 **/.env.*
 !**/.env.example
@@ -22,15 +20,14 @@ Thumbs.db
 .vscode/
 .obsidian/workspace*.json
 
-# Local assistant instructions, context, notes and prior Git history
+# Local files and campaign data
 /.local/
-/КОНТЕКСТ.md
 /notes/
-# User data at any depth
 **/assets/
 **/rooms/
 **/campaigns/
-# Never import personal 3D files; only known shipped test/demo fixtures
+
+# 3D assets and test fixtures
 *.glb
 *.gltf
 *.fbx
