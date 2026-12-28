@@ -18,6 +18,67 @@ globalThis.localStorage = { getItem: () => null, setItem() {} };
 const { VTTView } = await import('../src/vtt.js');
 const { ExtensionOverlays } = await import('../src/view/extensionOverlays.js');
 const { createRoomReconciler } = await import('../src/network/reconcile.js');
+const { gridStrength } = await import('../src/view/surfaceGrid.js');
+
+test('grid opacity follows the surface, even when a prop and character share a material', async () => {
+  const { view, state } = fixture();
+  try {
+    await view.configure(state.active.config);
+    const prop = makeFigure('stock', 'Crate', { x: 1, y: .8, z: 2 }, null, 'props');
+    const character = makeFigure('stock', 'Scout', { x: 0, z: 0 });
+    await view.addItem(prop);
+    await view.addItem(character);
+    const a = view.entries.get(prop.id).visual.getChildMeshes()[0];
+    const b = view.entries.get(character.id).visual.getChildMeshes()[0];
+    const ground = view.board.ground;
+    assert.equal(gridStrength(view, ground), 1);
+    const plugin = a.material.pluginManager.getPlugin('PerspectiveGrid');
+    b.material = a.material;
+    const draw = mesh => {
+      const uniforms = {};
+      plugin.hardBindForSubMesh({ updateFloat4: (name, ...values) => { uniforms[name] = values; } },
+        view.scene, view.engine, mesh.subMeshes[0]);
+      return uniforms.pvttStyle.slice(2);
+    };
+    assert.deepEqual(draw(a), [.1, .8]);
+    assert.deepEqual(draw(b), [0, 0]);
+    view.setGridVisible(false);
+    assert.deepEqual(draw(a), [0, .8]);
+    assert.equal(gridStrength(view, ground), 0);
+    view.setGridVisible(true);
+    assert.deepEqual(draw(a), [.1, .8]);
+    await view.configure({ ...state.active.config, perspective: 'game' });
+    assert.equal(gridStrength(view, view.board.ground), 0);
+    assert.equal(draw(a)[0], 0);
+  } finally { view.dispose(); }
+});
+
+test('remote grid visibility preserves the board, camera and active drag in both views', async () => {
+  for (const perspective of ['2d', '3d']) {
+    const { state, view } = fixture();
+    try {
+      state.view = view;
+      state.active.config.perspective = perspective;
+      await view.configure(state.active.config, true);
+      const floor = view.board.ground, camera = view.scene.activeCamera;
+      camera.position.x += 3;
+      const position = camera.position.clone();
+      const apply = createRoomReconciler({ state, refresh() {}, persist() {}, extensions: () => null,
+        notify: message => assert.fail(message), refreshCameraBlock: () => view.setInputBlocked(!!state.networkLoading) });
+      view.input.draggingId = state.active.figures[0].id;
+      for (const visible of [false, true]) {
+        const next = structuredClone(state.project);
+        next.scenes[0].config.showGrid = visible;
+        apply(next);
+        assert.equal(view.config.showGrid, visible);
+        if (view.is2d) assert.equal(view.board.gridLines.isVisible, visible);
+        assert.equal(view.board.ground, floor);
+        assert.ok(camera.position.equals(position));
+        assert.equal(view.input.draggingId, state.active.figures[0].id);
+      }
+    } finally { view.dispose(); }
+  }
+});
 
 test('room position packets preserve an active drag and its captured pointer', async () => {
   const { state, commands, view, canvas } = fixture(); state.view = view;

@@ -4,7 +4,7 @@
 
 ## [cross-fetch-ponyfill](https://github.com/ThaUnknown/cross-fetch-ponyfill) 1.0.3
 
-**MIT License** · [Сведения о пакете](game/resources/app/node_modules/cross-fetch-ponyfill/package.json)
+**MIT License** · [Сведения о пакете](https://github.com/alkamensky/PerspectiveVTT/blob/main/game/resources/app/node_modules/cross-fetch-ponyfill/package.json)
 
 ```text
 Copyright (c) ThaUnknown
@@ -30,7 +30,7 @@ SOFTWARE.
 
 ## [data-uri-to-buffer](https://github.com/TooTallNate/node-data-uri-to-buffer/blob/4.0.1/README.md#license) 4.0.1
 
-**MIT License** · [Сведения о пакете](game/resources/app/node_modules/data-uri-to-buffer/package.json)
+**MIT License** · [Сведения о пакете](https://github.com/alkamensky/PerspectiveVTT/blob/main/game/resources/app/node_modules/data-uri-to-buffer/package.json)
 
 ```text
 Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>
@@ -57,7 +57,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## [default-gateway](https://github.com/silverwind/default-gateway/tree/7.2.2) 7.2.2
 
-**BSD 2-Clause License** · [Сведения о пакете](game/resources/app/node_modules/default-gateway/package.json)
+**BSD 2-Clause License** · [Сведения о пакете](https://github.com/alkamensky/PerspectiveVTT/blob/main/game/resources/app/node_modules/default-gateway/package.json)
 
 ```text
 © silverwind

@@ -1,8 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gridMetrics, cellCenter, nearestCell, makeGridLines } from '../src/grids.js';
+import { gridParameters } from '../src/view/gridShader.js';
 
 for (const grid of ['square', 'hex']) {
+  test(`${grid}: projected grid follows snapping, including odd rows and 2D offsets`, () => {
+    for (const perspective of ['2d', '3d']) {
+      const spec = { cols: 13, rows: 8, grid, perspective, cellSize: 1.7, gridOffsetX: .25, gridOffsetZ: -.4 };
+      const [x, z, step, hex] = gridParameters(spec);
+      assert.equal(step, perspective === '2d' ? 1.7 : 1);
+      assert.equal(hex, Number(grid === 'hex'));
+      for (const row of [0, 1, 6, 7]) {
+        const centre = cellCenter(spec, 5, row);
+        assert.ok(Math.abs(centre.x - (x + (5 + (hex ? row % 2 / 2 : .5)) * step)) < 1e-8);
+        assert.ok(Math.abs(centre.z - (z + (hex ? row * Math.sqrt(3) / 2 : row + .5) * step)) < 1e-8);
+      }
+    }
+  });
   test(`${grid}: cell centres snap to themselves`, () => {
     const spec = { cols: 28, rows: 19, grid };
     for (let row = 0; row < spec.rows; row++) {

@@ -3,7 +3,7 @@ productName: PerspectiveVTT
 asar: false
 npmRebuild: false
 directories:
-  output: release/0.14.1
+  output: release/0.14.2
 files:
   - desktop/**
   - server/**
@@ -18,6 +18,15 @@ files:
   - LICENSE
   - README.md
   - DESKTOP.md
+  - MULTIPLAYER.md
+  - DIRECT-HOSTING.md
+  - EXTENSIONS.md
+  - CONTRIBUTING.md
+  - THIRD_PARTY_NOTICES.md
+  - examples/scene-kit/README.md
+  - docs/images/table-2d.jpg
+  - docs/images/table-3d.png
+  - docs/images/islands.jpg
   - package.json
 win:
   icon: desktop/icon.ico

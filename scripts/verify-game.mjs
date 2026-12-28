@@ -3,8 +3,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
 const root = new URL('../', import.meta.url);
-const manifest = JSON.parse(await readFile(new URL('.github/portable-0.14.1.sha256.json', root), 'utf8'));
-assert.equal(Object.keys(manifest).length, 1289, 'Incomplete canonical 0.14.1 manifest');
+const manifest = JSON.parse(await readFile(new URL('.github/portable-0.14.2.sha256.json', root), 'utf8'));
+assert.equal(Object.keys(manifest).length, 1300, 'Incomplete canonical 0.14.2 manifest');
 assert.ok(manifest['PerspectiveVTT.exe'] && manifest['resources/app/package.json']);
 for (const [path, hash] of Object.entries(manifest)) {
   assert.ok(path && !path.startsWith('/') && !path.includes('\\') && !path.includes(':') && !path.split('/').includes('..'), `Unsafe manifest path: ${path}`);
@@ -25,6 +25,11 @@ for (const [path, expected] of Object.entries(manifest)) {
   assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, `Portable file differs: ${path}`);
   const prefix = 'resources/app/';
   if (path === prefix + 'sdk/scene-kit.zip') assert.deepEqual(bytes, await readFile(new URL('sdk/scene-kit.zip', root)));
+  if (path.startsWith(prefix + 'docs/images/')) assert.deepEqual(bytes, await readFile(new URL(path.slice(prefix.length), root)));
+  if (path.startsWith(prefix) && !path.startsWith(prefix + 'node_modules/') && path.endsWith('.md')) {
+    const source = await readFile(new URL(path.slice(prefix.length), root), 'utf8');
+    assert.equal(source.replaceAll('\r\n', '\n'), bytes.toString('utf8').replaceAll('\r\n', '\n'), `Documentation differs: ${path}`);
+  }
   if (path.startsWith(prefix) && !path.startsWith(prefix + 'node_modules/') && /\.(?:mjs|cjs|js|css|html|ps1)$/.test(path)) {
     const source = await readFile(new URL(path.slice(prefix.length), root));
     assert.equal(source.toString('utf8').replaceAll('\r\n', '\n'), bytes.toString('utf8').replaceAll('\r\n', '\n'), `Source and game differ: ${path}`);
