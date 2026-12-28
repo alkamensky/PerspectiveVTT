@@ -5,11 +5,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { makeScene, makeFigure } from '../src/core/project.js';
 import { cellCenter } from '../src/grids.js';
+import { undoScenario } from './undo-scenario.mjs';
 
 const baseline = process.argv.includes('--baseline');
 const root = fileURLToPath(new URL(process.argv.includes('--game') ? '../game/resources/app/' : '../', import.meta.url));
 const { createRoomServer } = await import(pathToFileURL(join(root, 'server/rooms.mjs')));
-const output = fileURLToPath(new URL('../artifacts/table/', import.meta.url));
+const undo = process.argv.includes('--undo');
+const output = fileURLToPath(new URL(undo ? '../artifacts/undo/' : '../artifacts/table/', import.meta.url));
 await mkdir(output, { recursive: true });
 const directory = await mkdtemp(join(output, 'isolated-'));
 const service = await createRoomServer({ root, directory, host: '127.0.0.1', port: 0 });
@@ -72,6 +74,11 @@ async function run(perspective) {
   const a = cellCenter(config, 3, 4), b = cellCenter(config, 8, 7);
   const start = await at(player, a), end = await at(player, b);
   const move = async (p, xy, steps = 1) => p.mouse.move(...xy, { steps });
+  if (undo) {
+    await undoScenario({ gm, player, at, shot, scene, flat, baseline, room: service.rooms.get(owner.id) });
+    await player.close(); await gm.close();
+    return;
+  }
   if (baseline) {
     await shot(player, '00-before');
     await player.click('[data-tool=measure]'); await move(player, start); await player.mouse.down(); await move(player, end, 5);

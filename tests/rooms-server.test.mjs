@@ -38,6 +38,52 @@ async function socket(base, id, token) {
   ws.send(JSON.stringify({ type: 'auth', roomId: id, token, role: 'gm' }));
   return { ws, next };
 }
+test('undo uses the authenticated member, reverses one gesture by delta and protects newer changes', async t => {
+  const f = await start(t), initial = project(), scene = initial.scenes[0];
+  const owner = (await f.call('/api/rooms', f.service.adminKey, { project: initial })).data;
+  const player = (await f.call('/api/rooms/' + owner.id + '/join', null, { inviteToken: owner.inviteToken })).data;
+  const gm = await socket(f.base, owner.id, owner.token), p = await socket(f.base, owner.id, player.token);
+  t.after(() => { gm.ws.terminate(); p.ws.terminate(); });
+  for (const client of [gm, p]) await client.next(m => m.type === 'snapshot');
+  const sceneId = scene.id, id = scene.figures[0].id;
+  let seq = 0;
+  async function send(client, message, expect = 'ack') {
+    const key = 'undo-' + (++seq);
+    client.ws.send(JSON.stringify({ id: key, ack: true, sceneId, ...message }));
+    const response = await client.next(m => m.id === key);
+    assert.equal(response.type, expect, response.message);
+    return response;
+  }
+  const action = (client, op, step) => send(client, { type: 'operations', step, operations: [{ sceneId, ...op }] });
+  const move = (client, x, step) => action(client, { scope: 'figure', id, patch: { position: { x, y: 0, z: .5 } } }, step);
+  const piece = () => f.service.rooms.get(owner.id).project.scenes[0].figures.find(item => item.id === id);
+  await move(p, 1.5, 1);
+  await move(p, 2.5, 1);
+  await send(gm, { type: 'undo', from: player.session.playerId }, 'error');
+  assert.equal(piece().position.x, 2.5);
+  await action(gm, { scope: 'figure', id, patch: { name: 'Renamed' } }, 1);
+  const done = await send(p, { type: 'undo', from: owner.session.playerId, patch: { name: 'Spoofed' } });
+  const packet = await gm.next(m => m.type === 'patch' && m.revision === done.revision);
+  assert.equal(packet.operations.length, 1);
+  assert.deepEqual(packet.operations[0].patch, { position: scene.figures[0].position });
+  assert.equal(piece().name, 'Renamed');
+  await send(p, { type: 'undo' }, 'error');
+  await move(p, 3.5, 2);
+  await move(gm, 4.5, 2);
+  const conflict = await send(p, { type: 'undo' }, 'error');
+  assert.match(conflict.message, /Чужие изменения/);
+  assert.equal(piece().position.x, 4.5);
+  const record = structuredClone(piece());
+  await action(p, { scope: 'figure.remove', id }, 3);
+  assert.equal(piece(), undefined);
+  await send(p, { type: 'undo' });
+  assert.deepEqual(piece(), record);
+  const copy = makeFigure('stock', 'Copy', { x: .5, y: 0, z: 2.5 }, 'model');
+  await action(gm, { scope: 'figure.add', value: copy }, 3);
+  await send(gm, { type: 'undo' });
+  assert.equal(f.service.rooms.get(owner.id).project.scenes[0].figures.some(item => item.id === copy.id), false);
+});
+
 test('room owner key creates rooms, invitation grants player only and public server exposes no private files/API', async t => {
   const f = await start(t), p = project();
   assert.equal((await f.call('/api/rooms', 'wrong', { project: p })).status, 403);

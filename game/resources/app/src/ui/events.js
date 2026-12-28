@@ -28,6 +28,7 @@ export function installUIEvents({
   currentPlacement,
   rotateSelected,
   installTableTools,
+  undoTable,
   closeAdd,
 }) {
 
@@ -103,6 +104,12 @@ export function installUIEvents({
       if (!$('base-editor-backdrop').hidden) return;
       if (!$('asset-add-backdrop').hidden) { if (e.key === 'Escape') { e.preventDefault(); closeAdd(); } return; }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.target.isContentEditable) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z')) {
+        if (state.active?.config.perspective === 'package' || !$('library-backdrop').hidden || !$('help-backdrop').hidden) return;
+        e.preventDefault();
+        if (!e.repeat) undoTable();
+        return;
+      }
       if (state.view.handleKey(e, true)) { e.preventDefault(); return; }
       if (e.key === 'Escape') {
         if (!($('library-backdrop').hidden && $('help-backdrop').hidden && $('camera-panel').hidden && $('object-popover').hidden)) { showLibrary(false); showHelp(false); setPopover(false); showCameraPanel(false); return; }

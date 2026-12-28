@@ -2,8 +2,9 @@ import { $ } from './dom.js';
 import { gmColor, playerColors } from '../core/table.js';
 import { createInk, createOutlines } from '../view/tableInk.js';
 import { installRoster } from './roster.js';
+import { conflict, emptyHistory, erasedItems, restoreMarks, undoFigure } from '../core/undo.js';
 
-export function createTools({ state, connection, notify }) {
+export function createTools({ state, connection, notify, persist, refresh }) {
   const surface = $('render-canvas'), author = $('mark-author');
   const modes = { measure: 'measure', marker: 'pen' };
   const localMarks = new Map();
@@ -59,6 +60,17 @@ export function createTools({ state, connection, notify }) {
       return;
     }
     if (!drag) return;
+    if (drag.kind === 'erase') {
+      const owner = state.role === 'player' ? connection()?.session.playerId : null;
+      const count = drag.ids.size;
+      for (const event of [...(e.getCoalescedEvents?.() || []), e]) {
+        const next = { x: event.clientX, y: event.clientY };
+        ink.sweep(drag.last, next, drag.ids, owner);
+        drag.last = next;
+      }
+      if (drag.ids.size !== count) dirty = true;
+      return;
+    }
     const end = world(e);
     if (!end) return;
     const { points, kind } = drag;
@@ -79,19 +91,63 @@ export function createTools({ state, connection, notify }) {
       return;
     }
     const marks = localMarks.get(sceneId) || [];
-    if (action.type === 'erase') localMarks.set(sceneId, marks.filter(m => m.id !== action.id));
-    else {
-      marks.push({ ...action, id: crypto.randomUUID(), name: 'ГМ', color: gmColor });
+    if (action.type === 'erase') {
+      const ids = new Set(action.ids);
+      state.localHistory.push('local', { kind: 'erase', sceneId, items: erasedItems(marks, ids) });
+      localMarks.set(sceneId, marks.filter(m => !ids.has(m.id)));
+    } else {
+      const id = crypto.randomUUID();
+      state.localHistory.push('local', { kind: 'mark', sceneId, id });
+      marks.push({ ...action, id, name: 'ГМ', color: gmColor });
       localMarks.set(sceneId, marks);
     }
     dirty = true;
+  }
+  async function undo() {
+    if (drag) { cancel(); return; }
+    if (state.uiBusy || state.draggingAsset || state.handleReadout || state.view.input.draggingId || state.view.input.rotatingId) {
+      notify('Сначала заверши текущее действие.');
+      return;
+    }
+    const room = connection(), scene = state.active, sceneId = scene.id;
+    state.tableStep++;
+    if (room) {
+      if (!room.sendTable({ type: 'undo', sceneId })) notify('Нет связи с комнатой', true);
+      return;
+    }
+    const entry = state.localHistory.latest('local', sceneId);
+    if (!entry) { notify(emptyHistory); return; }
+    state.localHistory.forget('local', entry);
+    if (entry.kind === 'figure') {
+      const figures = undoFigure(entry, scene.figures);
+      if (!figures) { notify(conflict, true); return; }
+      const fig = figures.find(f => f.id === entry.id);
+      try {
+        if (!fig) state.view.removeItem(entry.id);
+        else if (entry.keys) state.view.updateItem(fig);
+        else {
+          state.uiBusy = true;
+          await state.view.addItem(fig);
+        }
+        scene.figures = figures;
+        refresh(); persist();
+      } catch (error) {
+        state.localHistory.push('local', entry);
+        notify(error.message, true);
+      } finally { state.uiBusy = false; }
+    } else {
+      const marks = localMarks.get(sceneId) || [];
+      localMarks.set(sceneId, entry.kind === 'mark' ? marks.filter(m => m.id !== entry.id) : restoreMarks(marks, entry.items));
+      dirty = true;
+    }
   }
   function down(e) {
     if (!mode() || e.button !== 0 || drag || state.view.camera.inputBlocked || state.view.pointerLocked || mode() === 'pointer') return;
     e.preventDefault();
     if (mode() === 'erase') {
-      const mark = ink.hit(e.clientX, e.clientY);
-      if (mark) submit({ type: 'erase', id: mark.id });
+      surface.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, kind: 'erase', ids: new Set(), last: { x: e.clientX, y: e.clientY } };
+      sample(e);
       return;
     }
     const start = world(e);
@@ -104,7 +160,9 @@ export function createTools({ state, connection, notify }) {
     if (e.pointerId !== drag?.id || e.button !== 0) return;
     sample(e);
     const { kind, points } = drag;
-    if (state.toolMode === 'marker' && (kind !== 'arrow' || points[0].x !== points[1].x || points[0].z !== points[1].z)) {
+    if (kind === 'erase') {
+      if (drag.ids.size) submit({ type: 'erase', ids: [...drag.ids] });
+    } else if (state.toolMode === 'marker' && (kind !== 'arrow' || points[0].x !== points[1].x || points[0].z !== points[1].z)) {
       submit({ type: 'mark', kind, points });
     }
     cancel();
@@ -161,8 +219,9 @@ export function createTools({ state, connection, notify }) {
     const size = view.canvas.clientWidth + '/' + view.canvas.clientHeight;
     if (!dirty && lastMatrix === matrix && lastSize === size) return;
     lastMatrix = matrix; lastSize = size; dirty = false;
-    const marks = (room ? table?.marks : localMarks.get(sceneId)) || [];
-    ink.draw(marks, state.toolMode === 'marker' && drag ? { kind: drag.kind, points: drag.points } : null,
+    let marks = (room ? table?.marks : localMarks.get(sceneId)) || [];
+    if (drag?.ids || table?.erasing.size) marks = marks.filter(m => !drag?.ids?.has(m.id) && !table?.erasing.has(m.id));
+    ink.draw(marks, state.toolMode === 'marker' && drag?.points ? { kind: drag.kind, points: drag.points } : null,
       signal, table, members, tint);
     showAuthor();
   }
@@ -199,5 +258,5 @@ export function createTools({ state, connection, notify }) {
     for (const cleanup of cleanups) cleanup();
     roster?.dispose(); outlines?.dispose();
   }
-  return { setTool, install, frame, dispose };
+  return { setTool, install, frame, dispose, undo };
 }

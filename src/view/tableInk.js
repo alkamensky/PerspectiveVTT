@@ -1,5 +1,5 @@
 import { babylon as B, color } from './engine.js';
-import { cellCorners, measure } from '../core/table.js';
+import { cellCorners, measure, touchesStroke } from '../core/table.js';
 
 // Render in each viewer's camera, keeping widths and hit targets in CSS pixels.
 export function createInk(view, canvas) {
@@ -21,18 +21,23 @@ export function createInk(view, canvas) {
   function drawMark(mark, tint) {
     const cell = mark.kind === 'cell';
     const points = cell ? cellCorners(view.config, mark.points[0]) : mark.points;
-    const path = new Path2D();
-    let previous;
+    const path = new Path2D(), segments = [];
+    let previous, first;
+    function segment(a, b) {
+      segments.push([a, b]);
+      path.lineTo(b.x, b.y);
+    }
     for (const point of points) {
       const p = project(point);
       if (!p && cell) return;
-      if (p && previous) path.lineTo(p.x, p.y);
-      else if (p) path.moveTo(p.x, p.y);
+      if (p && previous) segment(previous, p);
+      else if (p) { path.moveTo(p.x, p.y); first = p; }
       previous = p;
     }
     if (cell) {
+      segments.push([previous, first]);
       path.closePath(); ctx.fillStyle = tint + '55'; ctx.fill(path);
-    } else if (points.length === 1 && previous) path.lineTo(previous.x + .01, previous.y);
+    } else if (points.length === 1 && previous) segment(previous, { x: previous.x + .01, y: previous.y });
     else if (mark.kind === 'arrow' && previous) {
       const a = project(points[0]), b = previous;
       if (!a) return;
@@ -40,11 +45,11 @@ export function createInk(view, canvas) {
       const size = Math.min(20, Math.hypot(b.x - a.x, b.y - a.y) * .5);
       for (const side of [-.5, .5]) {
         path.moveTo(b.x, b.y);
-        path.lineTo(b.x - size * Math.cos(angle + side), b.y - size * Math.sin(angle + side));
+        segment(b, { x: b.x - size * Math.cos(angle + side), y: b.y - size * Math.sin(angle + side) });
       }
     }
     stroke(path, tint, cell ? 2 : 3.5);
-    if (mark.id) paths.push({ mark, path, cell });
+    if (mark.id) paths.push({ mark, path, cell, segments });
   }
 
   function drawSignal(signal, tint) {
@@ -111,7 +116,15 @@ export function createInk(view, canvas) {
     }
     return null;
   }
-  return { draw, hit };
+  function sweep(a, b, ids, owner) {
+    for (const { mark, segments, path, cell } of paths) {
+      if (ids.has(mark.id) || (owner && mark.from !== owner)) continue;
+      if ((cell && ctx.isPointInPath(path, b.x, b.y)) || segments.some(([p, q]) => touchesStroke(a, b, p, q))) {
+        ids.add(mark.id);
+      }
+    }
+  }
+  return { draw, hit, sweep };
 }
 
 // A single stencil layer follows animated meshes, including alpha-cutout tokens.

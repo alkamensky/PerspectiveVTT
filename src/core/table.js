@@ -8,6 +8,19 @@ export const palette = {
 export const playerColors = Object.values(palette);
 export const gmColor = '#ffffff';
 
+// Sweep a round eraser between actual pointer events, even when both sampled
+// points are far from the stroke. All coordinates here are CSS pixels.
+export function touchesStroke(a, b, c, d, radius = 8) {
+  function side(p, q, r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); }
+  function near(p, q, r) {
+    const dx = q.x - p.x, dy = q.y - p.y, length2 = dx * dx + dy * dy;
+    const t = length2 ? Math.max(0, Math.min(1, ((r.x - p.x) * dx + (r.y - p.y) * dy) / length2)) : 0;
+    return (p.x + t * dx - r.x) ** 2 + (p.y + t * dy - r.y) ** 2 <= radius * radius;
+  }
+  return (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0)
+    || near(a, b, c) || near(a, b, d) || near(c, d, a) || near(c, d, b);
+}
+
 export function measure(config, start, end, snap) {
   if (!snap) return { start, end, distance: Math.hypot(end.x - start.x, end.z - start.z) / gridCellSize(config) };
   const cell = point => ({ ...nearestCell(config, point.x, point.z), y: point.y });

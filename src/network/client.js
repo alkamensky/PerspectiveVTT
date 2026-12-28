@@ -1,9 +1,13 @@
 import { applyOperations, clone, diffProject } from './protocol.js';
 import { RoomStorage } from './storage.js';
+import { restoreMarks } from '../core/undo.js';
 
 export async function roomRequest(base, path, { token, body, method = body ? 'POST' : 'GET' } = {}) {
   const response = await fetch(base.replace(/\/$/, '') + path, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(30000) });
   const data = await response.json(); if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`); return data;
+}
+function batchId() {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
 }
 export class RoomConnection {
   constructor(credentials, snapshot) {
@@ -15,10 +19,18 @@ export class RoomConnection {
     this.listeners = new Set(); this.backoff = 500;
   }
   resetTable({ sceneId, marks, selections } = {}) {
-    this.table = { sceneId, marks: marks || [], selections: new Map(selections), signals: new Map(), revision: 0 };
+    this.table = { sceneId, marks: marks || [], selections: new Map(selections), signals: new Map(), erasing: new Set(), revision: 0 };
   }
   sendTable(message) {
     if (!this.connected || this.ws.readyState !== 1) return false;
+    // Keep edits and undo in input order even if the last drag is waiting
+    // for a save acknowledgement. Live cursors bypass this queue.
+    if (['mark', 'erase', 'undo'].includes(message.type)) {
+      if (message.type === 'erase') for (const id of message.ids) this.table.erasing.add(id);
+      this.pending.push({ tableAction: message });
+      this.flush();
+      return true;
+    }
     if (message.type === 'signal' && message.kind && this.ws.bufferedAmount > 65536) return false;
     this.ws.send(JSON.stringify(message));
     return true;
@@ -34,7 +46,12 @@ export class RoomConnection {
       table.selections.delete(from);
       if (id) table.selections.set(from, id);
     } else if (type === 'mark') table.marks.push(message.mark);
-    else table.marks = table.marks.filter(m => m.id !== id);
+    else if (type === 'restore') table.marks = restoreMarks(table.marks, message.items);
+    else {
+      const ids = new Set(message.ids || [id]);
+      table.marks = table.marks.filter(m => !ids.has(m.id));
+      for (const key of ids) table.erasing.delete(key);
+    }
     table.revision++;
   }
   status(message) {
@@ -63,7 +80,7 @@ export class RoomConnection {
         this.apply(); this.status('В комнате'); if (this.inFlight) ws.send(JSON.stringify({ type: 'operations', ...this.inFlight })); else this.flush();
       } else if (message.type === 'table') {
         this.resetTable(message);
-      } else if (['signal', 'selection', 'mark', 'erase'].includes(message.type)) {
+      } else if (['signal', 'selection', 'mark', 'erase', 'restore'].includes(message.type)) {
         this.receiveTable(message);
       } else if (message.type === 'members') {
         this.members = message.members; this.status('В комнате');
@@ -75,14 +92,19 @@ export class RoomConnection {
         if (this.inFlight?.id === message.id) this.inFlight = null;
         clearTimeout(this.ackTimer); this.ackTimer = null; this.flush();
       } else if (message.type === 'error') {
-        if (!message.id) { this.onError?.(message.message); return; }
-        if (message.id === this.inFlight?.id) this.inFlight = null;
-        this.onError?.(message.message); this.apply(); this.flush();
+        this.onError?.(message.message);
+        if (!message.id || message.id !== this.inFlight?.id) return;
+        const tableAction = this.inFlight.tableAction;
+        this.rejectBatch();
+        if (!tableAction) this.apply();
+        this.flush();
       }
     };
     ws.onclose = event => {
       if (this.ws !== ws) return;
       this.connected = false; clearTimeout(this.ackTimer);
+      // Unlike project edits, an undo cannot be replayed after a lost ack.
+      if (this.inFlight?.tableAction) this.rejectBatch();
       if ([4001, 4002, 4004].includes(event.code)) { this.closed = true; this.status(event.code === 4004 ? 'Комната закрыта' : 'Сессия недоступна. Войди заново.'); return; }
       this.status(this.closed ? 'Отключено' : 'Связь потеряна. Переподключение…');
       if (!this.closed) { this.reconnect = setTimeout(() => this.connect(), this.backoff); this.backoff = Math.min(8000, this.backoff * 2); }
@@ -101,15 +123,40 @@ export class RoomConnection {
     }
     const operations = diffProject(this.observed, published);
     if (!operations.length) return;
-    this.observed = published; this.pending.push(...operations);
+    this.observed = published;
+    for (const op of operations) {
+      op.step = this.state.tableStep;
+      const last = this.pending.at(-1);
+      if (op.scope === 'figure' && last?.scope === 'figure' && last.step === op.step && last.id === op.id &&
+          last.sceneId === op.sceneId && !last.unset.length && !op.unset.length) Object.assign(last.patch, op.patch);
+      else this.pending.push(op);
+    }
     if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 80);
+  }
+  rejectBatch() {
+    clearTimeout(this.ackTimer);
+    this.inFlight = null;
+    // A quick Ctrl+Z following a refused edit must not consume an older turn.
+    while (this.pending[0]?.tableAction?.type === 'undo') this.pending.shift();
+    if (this.table?.erasing.size) { this.table.erasing.clear(); this.table.revision++; }
   }
   flush() {
     if (!this.connected || this.inFlight || !this.pending.length) return;
+    if (this.pending[0]?.tableAction) {
+      const id = batchId();
+      this.inFlight = { id, operations: [], tableAction: true };
+      this.ws.send(JSON.stringify({ ...this.pending.shift().tableAction, ack: true, id }));
+      clearTimeout(this.ackTimer);
+      this.ackTimer = setTimeout(() => { if (this.inFlight) this.ws.close(); }, 15000);
+      return;
+    }
     const delay = 80 - (Date.now() - (this.lastSentAt || 0));
     if (delay > 0) { if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, delay); return; }
-    const id = [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join('');
-    this.inFlight = { id, operations: this.pending.splice(0, 300) };
+    const id = batchId();
+    const step = this.pending[0].step;
+    let count = 1;
+    while (count < 300 && count < this.pending.length && !this.pending[count].tableAction && this.pending[count].step === step) count++;
+    this.inFlight = { id, step, operations: this.pending.splice(0, count).map(({ step, ...op }) => op) };
     this.lastSentAt = Date.now();
     this.ws.send(JSON.stringify({ type: 'operations', ...this.inFlight }));
     clearTimeout(this.ackTimer); this.ackTimer = setTimeout(() => { if (this.inFlight) this.ws.close(); }, 15000);
@@ -120,7 +167,7 @@ export class RoomConnection {
     this.capture();
     const project = clone(this.canonical);
     for (const operations of [this.inFlight?.operations || [], this.pending]) {
-      try { applyOperations(project, operations); }
+      try { applyOperations(project, operations.filter(op => !op.tableAction)); }
       catch { this.pending = []; this.inFlight = null; this.onError?.('Сцена изменилась: неподтверждённое действие отменено.'); }
     }
     this.observed = clone(project); this.applying = true;
