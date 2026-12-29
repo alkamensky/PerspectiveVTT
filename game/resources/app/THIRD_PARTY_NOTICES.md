@@ -2,6 +2,8 @@
 
 В состав PerspectiveVTT входят следующие библиотеки с открытым исходным кодом. Ниже приведены сведения об авторах и условия распространения этих версий. Лицензия самого проекта находится в файле [LICENSE](LICENSE).
 
+Встроенный модуль «Реплика» использует TinyASR, Silero VAD и WeSpeaker. Сведения об авторах, источниках моделей и лицензиях доступны в окне модуля через **Настройки → О программе → Лицензии** и в файлах `recorder/NOTICE.txt` и `recorder/LICENSES.txt` в исходниках.
+
 ## [cross-fetch-ponyfill](https://github.com/ThaUnknown/cross-fetch-ponyfill) 1.0.3
 
 **MIT License** · [Сведения о пакете](https://github.com/alkamensky/PerspectiveVTT/blob/main/game/resources/app/node_modules/cross-fetch-ponyfill/package.json)

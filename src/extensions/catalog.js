@@ -62,7 +62,10 @@ export function createModuleCatalog(records) {
       for (const [id, entry] of shared) manifests.set(id, entry.manifest);
       // Keep the approved source of an existing installation. A catalog
       // refresh alone must never replace a running module or expand its grants.
-      for (const record of records()) manifests.set(record.manifest.id, record.manifest);
+      for (const { manifest } of records()) {
+        // A disabled built-in may still have the name saved by an older build.
+        if (!bundled.has(manifest.id)) manifests.set(manifest.id, manifest);
+      }
       return manifests;
     },
     grants(manifest) { return shared.get(manifest.id)?.grants ?? manifest.permissions; },

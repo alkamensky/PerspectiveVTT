@@ -83,7 +83,7 @@ async function settings(page) {
   await page.mouse.move(10, 10);
 }
 async function snapshot(page, name) {
-  assert.deepEqual(await page.locator('.module-switch').allTextContents(), ['Архив', 'Инициатива и HP', 'Заметки']);
+  assert.deepEqual(await page.locator('.module-switch').allTextContents(), ['Архив', 'Реплика', 'Инициатива и HP', 'Заметки']);
   const tiles = await page.locator('.module-tile').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
   assert.equal(new Set(tiles).size, 1);
   await page.mouse.move(10, 10);
@@ -105,7 +105,7 @@ try {
   let table = await create('Граница Ориона', 'Lancer');
   assert.equal(await table.locator('#active-title').textContent(), 'Первая сцена');
   await settings(table);
-  assert.equal(await table.getByRole('switch', { checked: false }).count(), 2);
+  assert.equal(await table.getByRole('switch', { checked: false }).count(), 3);
   await table.locator('#extension-source summary').click();
   await table.locator('#extension-url').fill('http://127.0.0.1:' + notes.address().port + '/manifest.json');
   await table.locator('#extension-install-form [type=submit]').click();
@@ -129,7 +129,7 @@ try {
   table = await create('Пепельный берег', 'Mörk Borg');
   assert.equal(await table.locator('#active-title').textContent(), 'Первая сцена');
   await settings(table);
-  assert.equal(await table.getByRole('switch', { checked: false }).count(), 3);
+  assert.equal(await table.getByRole('switch', { checked: false }).count(), 4);
   assert.equal(await table.locator('.extension-pane iframe, .archive-dock').count(), 0);
   await snapshot(table, 'catalog-new');
   await toggle(table, 'Инициатива и HP', false).click();

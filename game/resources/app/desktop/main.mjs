@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile, rename, appendFile } from 'node:fs/promises
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { desktopDataPaths } from './paths.mjs';
 import { CampaignStore } from './campaigns.mjs';
@@ -47,6 +48,32 @@ handle('campaigns:import', () => importCampaign());
 handle('modules:list', () => store.modules(), false);
 handle('modules:put', entry => store.modules({ put: entry }), false);
 handle('modules:remove', id => store.modules({ remove: id }), false);
+// Only the trusted desktop table may show the local panel. Starting and
+// stopping audio requires a separate action in the panel. No arguments,
+// recordings or file paths cross the renderer bridge.
+let recorder;
+handle('desktop:transcription', async () => {
+  if (mainWindow === menuWindow || switching || quitting || process.platform !== 'win32') {
+    throw new Error('Открой стол в приложении для Windows.');
+  }
+  if (recorder?.exitCode === null && recorder.stdin.writable) {
+    recorder.stdin.write('focus\n');
+    return;
+  }
+  const child = spawn(join(appRoot, 'desktop', 'recorder', 'Replika.exe'), ['--vtt'], {
+    cwd: appRoot, windowsHide: false, stdio: ['pipe', 'ignore', 'ignore'],
+  });
+  recorder = child;
+  const clear = () => { if (recorder === child) recorder = null; };
+  child.once('exit', clear);
+  child.stdin.on('error', clear);
+  await new Promise((resolve, reject) => {
+    child.once('spawn', resolve);
+    child.once('error', () => { clear(); reject(new Error('Проверь установку модуля «Реплика».')); });
+  });
+  child.unref();
+  child.stdin.unref?.();
+}, false);
 // The trusted table can read its own composited viewport, including the
 // sandboxed game. No display picker, OS capture or access from subframes.
 handle('desktop:capture-table', async () => {

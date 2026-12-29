@@ -6,6 +6,11 @@ export const bundled = new Map([
     description: 'Личные снимки поля с пометками. Записи остаются на устройстве.',
     load: () => import('./archive/index.js'),
   }],
+  ['org.perspectivevtt.transcription', {
+    name: 'Реплика', icon: 'microphone', version: '1.0.0', audience: 'gm',
+    description: 'Запись и расшифровка речи с микрофона, из звонка или файла. Работает на компьютере ведущего.',
+    desktopOnly: true, load: () => import('./transcription.js'),
+  }],
 ]);
 
 export function bundledManifest(id) {
