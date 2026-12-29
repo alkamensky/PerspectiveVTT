@@ -1,0 +1,10 @@
+Реплика для Windows x64. Распознавание идёт локально. Голоса группируются приблизительно и только в пределах одного запуска. Наушники помогают убрать звук колонок из микрофона.
+
+TinyASR · dkaraush and contributors. Apache License 2.0. Код и модели из github.com/dkaraush/tinyasr, ревизия c2e03f26442ab2e4b9e14c3919a85eede2f86d84. Для WeSpeaker адаптирован расчёт мел-спектра. Silero VAD © Silero Team, MIT.
+
+WeSpeaker VoxCeleb ResNet34-LM, WeSpeaker Authors, веса ONNX без изменений. CC BY 4.0
+https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM
+https://creativecommons.org/licenses/by/4.0/
+
+Интерфейс egui / eframe. Зависимости и лицензии приведены ниже.
+

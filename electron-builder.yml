@@ -27,6 +27,10 @@ files:
   - docs/images/table-2d.jpg
   - docs/images/table-3d.png
   - docs/images/islands.jpg
+  - docs/guide.md
+  - docs/modules.md
+  - docs/images/guide/*.jpg
+  - docs/images/replika/*.png
   - package.json
 win:
   icon: desktop/icon.ico

@@ -101,9 +101,9 @@ try {
   await extensionMenu(page); await page.locator('#open-extensions').click();
   await page.getByRole('switch', { name: 'Архив', checked: false }).waitFor();
   await page.locator('#extensions-list[aria-busy]').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.module-tile').count(), 3);
-  assert.equal(await page.locator('.module-tile[data-audience=gm]').count(), 1);
-  assert.deepEqual(await page.locator('.module-switch').allTextContents(), ['Архив', 'Инициатива и HP', 'Заметки ведущего']);
+  assert.equal(await page.locator('.module-tile').count(), 4);
+  assert.equal(await page.locator('.module-tile[data-audience=gm]').count(), 2);
+  assert.deepEqual(await page.locator('.module-switch').allTextContents(), ['Архив', 'Реплика', 'Инициатива и HP', 'Заметки ведущего']);
   await page.locator('#toast.show').waitFor({ state: 'hidden' });
   await page.screenshot({ path: join(root, 'artifacts', 'modules-settings.png') });
   await page.locator('#close-extensions').click();

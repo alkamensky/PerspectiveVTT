@@ -80,6 +80,7 @@ export function installExtensions({ state, commands, session, persist, notify, r
     return panes.get(record.manifest.id)?.open();
   }
   function mount(record) {
+    if (!available(record.manifest.id)) return;
     if (!record.enabled || !canLoad(record.manifest, session)) return;
     const normalized = validateManifest(record.manifest, record.manifest.manifestUrl);
     if (!Array.isArray(record.grants) || record.grants.some(p => !normalized.permissions.includes(p))) throw new Error('Некорректные разрешения сохранённого расширения.');
@@ -105,8 +106,9 @@ export function installExtensions({ state, commands, session, persist, notify, r
     panes.set(record.manifest.id, { element: pane, open() { pane.hidden = false; }, remove() { pane.remove(); } });
     host.mount(record, pane);
   }
+  function available(id) { return !bundled.get(id)?.desktopOnly || !!window.perspectiveDesktop?.openTranscription; }
   function launchers() {
-    const active = host.records().filter(r => r.enabled && canLoad(r.manifest, session));
+    const active = host.records().filter(r => available(r.manifest.id) && r.enabled && canLoad(r.manifest, session));
     const signature = JSON.stringify(active);
     if (renderedMenu === signature) return;
     renderedMenu = signature;
@@ -152,6 +154,7 @@ export function installExtensions({ state, commands, session, persist, notify, r
     const records = host.records();
     renderedSettings = JSON.stringify(records);
     for (const [id, manifest] of catalog.entries()) {
+      if (!available(id)) continue;
       const record = records.find(r => r.manifest.id === id);
       const tile = element('article', '', 'module-tile'); tile.dataset.moduleId = id;
       tile.dataset.audience = manifest.audience;

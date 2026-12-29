@@ -1,4 +1,5 @@
 .extensions-modal { width:min(650px,94vw); max-height:86vh; overflow:auto; padding:0 24px; background:#142333; color:#dce6ef; border:1px solid #496075; border-radius:16px; box-shadow:0 24px 90px #0009; scrollbar-color:#496075 transparent; }
+.extensions-modal:has(#extensions-list .module-tile:nth-child(4)) { width:min(846px,94vw); }
 .extensions-modal header,.extension-pane-head,#extension-install-form>div { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .extensions-modal header { justify-content:space-between; padding:17px 0; }
 .extensions-modal h2 { margin:0; font-size:20px; }
